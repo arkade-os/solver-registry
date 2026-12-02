@@ -252,6 +252,45 @@ Past `STALE_LISTING_TRUST_FACTOR` (4) max-ages the index vouches for no one and
 its solvers stop resolving too, so a registry's removal of a solver eventually
 wins. Local pins are unaffected.
 
+### Discovering unlisted authors over Nostr
+
+Pass `nostrCards` to opt in to discovery on client-configured relays. Keep the
+default registry for both sources, or pass `registries: []` for relay-only discovery.
+
+```ts
+const { markets, sources } = await discover({
+  network: "bitcoin",
+  registries: [],
+  nostrCards: {
+    relays: ["wss://nostr.arkade.sh"],
+    fetch: (network, relays, signal) => querySignedSolverEvents(network, relays, signal),
+  },
+});
+```
+
+Implement the fetcher with your Nostr client. Query kind `SOLVER_CARD_KIND`
+with `#d` equal to the selected network and no `authors` filter. Check the
+kind, network tag, and event signature. Return the latest authenticated event
+per key as `{ pubkey, createdAt, card }`, with `card` set to `null` if the
+newest event's content cannot be parsed. Reject when the query fails.
+
+`discover()` checks that the full card is valid on the selected network, that
+its signature verifies under the event author's key, and that the event is
+within `MAX_CARD_AGE_SECONDS` of the current time. An author self-attests its
+name and market terms. The available RFQ relays are limited to the intersection
+of the card's signed relay list and your configured discovery relays. A usable
+registry or pinned market for the same key takes precedence. An open market
+has `sourceType: "nostr"` and `source: "nostr:<pubkey>"`.
+
+The `nostr` source report distinguishes an empty successful query from a failed
+query. Its `cardExpiresAt` gives the Unix timestamp at which each contributing
+author's card ages out, keyed by public key. Discovery fetches no pricing feeds.
+Applications can rank same-asset candidates by their advertised fees without a feed.
+`rankSolverMarkets` skips cross-asset estimates for Nostr markets and keeps
+those candidates available for quoting. Applications that explicitly price
+relay-discovered markets should apply their outbound URL policy to the card's
+self-advertised feed.
+
 ## Expo / React Native
 
 Works out of the box — Hermes ships `fetch`, `AbortController`, and `BigInt`. If
@@ -301,7 +340,7 @@ package entrypoint does not import React.
 
 | Export | Purpose |
 |---|---|
-| `discover(opts)` | Fetch + merge + dedupe + rank markets across registries and local cards. Defaults to `network: "bitcoin"`. With no `registries`, follows that network's published index (an internal default); `registries: []` follows none; a non-empty list overrides the default. Registry failures are isolated. `transportCards` resolves solvers' signed cards from their transports. |
+| `discover(opts)` | Fetch, merge, dedupe, and rank markets across registries, local cards, and opted-in Nostr relays. Defaults to `network: "bitcoin"`. With no `registries`, follows that network's published index (an internal default). `registries: []` follows none. A non-empty list overrides the default. `transportCards` updates listed solvers. `nostrCards` discovers unlisted signers. |
 | `verifyCardSig(card)` | Whether the card's `sig` is its `discovery_pubkey`'s BIP340 signature over the canonical JSON. |
 | `defaultRegistryUrls(network)` / `registryIndexUrl(network)` / `REGISTRY_INDEX_URLS` | The published index URL(s) for a network — the default `discover()` reads, exported so callers can surface or override it instead of hand-copying it. |
 | `fetchIndex(url, opts)` | Fetch + validate a single per-network index (never throws). Defaults to `network: "bitcoin"`. |

@@ -12,7 +12,7 @@ Every market side names its **corridor** — the rail it settles on — `arkade`
 
 Anyone can run a registry: it's a repo layout and a workflow, not an instance. Clients follow a *set* of registries and can additionally pin solver cards directly, so no repo owner is a gatekeeper or single point of failure — a solver rejected or dropped by every registry is still reachable by any client that adds its card by hand (the token-list pattern). The reference registry's per-network index is the default set: a client given no registries follows it for the wallet's network, while an explicitly empty list follows none. Keeping that default internal (rather than a table in each client) is what lets the URLs, or the fetch mechanism, move without a client change.
 
-Trust anchors to each registry repo and its PR review, not to keys: a registry lists who is trusted, and a listed solver may publish its own signed markets over its transports (see *Transport-delivered cards*). A live-quote layer with signed events is specced as **v1, dormant** — see the appendix. For spot cards, keys stay optional until that layer activates; corridor cards already carry `discovery_pubkey`, `transports`, and `sig` today, because their rendezvous is live data a maker will actually contact (see Corridor markets).
+Each registry's PR review curates its listings. A listed solver may publish its own signed markets over its transports. Clients can also opt in to discovering unlisted signed cards from configured Nostr relays (see *Transport-delivered cards* and *Open Nostr discovery*). A published card authenticates the publishing key and its market claims. A spot card needs a key to be discovered from Nostr, and an unsigned spot card can still appear in a registry. Corridor cards carry `discovery_pubkey`, `transports`, and `sig` for the RFQ rendezvous. The appendix describes the dormant signed-quote proposal for spot markets.
 
 ## Solver card
 
@@ -240,6 +240,29 @@ A solver keeps its markets current without a PR by publishing its signed card �
 2. A delivered card counts only if its event author, its `discovery_pubkey`, and the listing's key are the same key and its `name` is the listing's; it meets every rule CI applies to a card for that network and carries `markets` (a pointer delivered this way resolves nothing); its `sig` verifies; and its `created_at` is within 7200 s of the client's clock either way — four of the reference solver's 1800 s heartbeats. The bound is symmetric so a skewed wallet clock still accepts live cards, while a far-future date cannot keep a dead solver listed.
 3. A card that counts replaces that listing's markets, projected into index shape (short `id` plus `caip19_id`) and attributed to the listing's source, so source-based policy still applies. Any failure is a warning on that source and leaves the listing's own markets — none, for a pointer — in place.
 
+### Open Nostr discovery
+
+Clients MAY opt in to querying one or more configured relays for kind `38859`
+with `#d` equal to the target network, without an author filter. The relay can
+return cards for any author. This uses the same event kind and card schema as
+listed solver updates.
+
+The client MUST verify the event kind, network `d` tag, and event signature, and
+take only the latest authenticated event per author for that network. The card
+MUST match the event author's `discovery_pubkey`, have a valid card signature,
+carry `markets`, pass the network's card rules, and be within 7200 seconds of
+the client's clock in either direction. A latest event with invalid content
+leaves the author without a market. The name is a display label. Different
+keys may use the same name.
+
+An open card MUST advertise at least one configured discovery relay. Clients
+MUST limit its RFQ rendezvous to the intersection of advertised and configured
+relays. A usable market from a followed registry or local pin takes precedence
+over open cards from that same key. Other open cards are projected and ranked
+with the existing markets under author-scoped provenance. A relay query failure
+leaves registry and pin sources available. An empty successful query is a valid
+result.
+
 ### Maker pricing
 
 For a deposit `D` in base units at price `P`:
@@ -261,7 +284,13 @@ with `safety_bps` chosen by the client (suggested default: 50). The cushion abso
 
 ## Trust model and failure modes
 
-The trust anchor is each registry repo the client follows: PR review is the listing gate, git history is the audit log, HTTPS is transport integrity. No single repo owner is a chokepoint: registries are permissionlessly forkable, clients follow several, and local cards bypass registries entirely — curation power is capped at "not appearing in one list". Consequences, accepted for v0: an index is not self-authenticating from mirrors (clients pin each registry's canonical URL), and a compromised repo or CI can serve a poisoned index — the blast radius is bounded because indexes never control funds, only which offers get created; the covenant still enforces every term, and the worst outcome of any bad entry, poisoned or just wrong, is an unfilled offer and a cancel tx. The same bound is what makes local cards safe to allow. Feed unreachable from the wallet means the pair is unpriceable; surface the error. Front-running between solvers is harmless: the maker is indifferent to who fills.
+For registry listings, the trust anchor is each registry repo the client follows: PR review is the listing gate, git history is the audit log, HTTPS is transport integrity. No single repo owner is a chokepoint: registries are permissionlessly forkable, clients follow several, and local cards bypass registries entirely — curation power is capped at "not appearing in one list". Consequences, accepted for v0: an index is not self-authenticating from mirrors (clients pin each registry's canonical URL), and a compromised repo or CI can serve a poisoned index — the blast radius is bounded because indexes never control funds, only which offers get created; the covenant still enforces every term, and the worst outcome of any bad entry, poisoned or just wrong, is an unfilled offer and a cancel tx. The same bound is what makes local cards safe to allow. Feed unreachable from the wallet means the pair is unpriceable; surface the error. Front-running between solvers is harmless: the maker is indifferent to who fills.
+
+Open Nostr cards are self-attested. Signatures prove which key published a
+card. Operator identity, supported assets, liquidity, and advertised pricing
+remain the author's claims. The configured relays determine which publishers
+the client can see. Clients still verify each RFQ and its derived contracts
+before funding and apply their outbound URL policy to advertised price feeds.
 
 ## Rationale (FAQ)
 
