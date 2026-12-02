@@ -35,8 +35,20 @@ Clients are expected to treat solver registries the way wallets treat token
 lists: ship with one or more defaults, let users add or remove registry
 URLs, merge/deduplicate across them, and additionally let users pin
 individual solver cards directly — a solver listed nowhere is still
-reachable by any client that adds its card by hand. Trust anchors to the
-registries you follow, not to this repo.
+reachable by any client that adds its card by hand or discovers it from Nostr.
+
+## Discover solvers over Nostr
+
+A solver can publish its complete signed card as a Nostr kind `38859` event
+with `d` set to the Arkade network. A client can discover it by querying a
+configured relay without an author filter. Publish and refresh the card on a
+relay that the card itself advertises and that clients query. No registry PR
+is needed for relay discovery.
+
+Relay discovery is opt-in. The event and card signatures attest to the
+publishing key's claims. When a registry or pinned card already supplies
+markets for that key, its markets keep their original provenance. See the
+[client examples](packages/discovery-client/README.md#discovering-unlisted-authors-over-nostr).
 
 ## Add a solver to this registry
 
@@ -97,8 +109,8 @@ meaningfully different, and opting out is deliberate.
 [`@arkade-os/solver-discovery`](packages/discovery-client/) is the maker-flow
 client package. It provides:
 
-- `discover`, `listMarkets`, and `bestMarket` for registry discovery and market
-  selection.
+- `discover`, `listMarkets`, and `bestMarket` for registry, pinned card, and
+  Nostr discovery and market selection.
 - `quoteOffer` / `planOffer` for exact `wantAmount` planning from solver feeds.
 - `@arkade-os/solver-discovery/react` with `useOfferQuote` for linked
   base/quote inputs in React apps.
