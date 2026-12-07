@@ -59,11 +59,12 @@ test("solverId scopes claimed keys to provenance and stays stable across term re
   assert.notEqual(solverId(card, network), solverId({ ...card, discovery_pubkey: "different" }, network));
 });
 
-test("Nostr preferences follow the authenticated key when the display name changes", () => {
+test("open-card preferences follow the authenticated key across display names and transports", () => {
   const { card } = candidate("one");
-  const open = { ...card, sourceType: "nostr" as const, source: `nostr:${card.discovery_pubkey}` };
+  const open = { ...card, sourceType: "transport" as const, source: `nostr:${card.discovery_pubkey}` };
   const id = solverId(open, network);
   assert.equal(solverId({ ...open, solver: "renamed" }, network), id);
+  assert.equal(solverId({ ...open, source: `another:${card.discovery_pubkey}` }, network), id);
   assert.notEqual(solverId({ ...open, discovery_pubkey: "another-key" }, network), id);
   assert.notEqual(solverId(open, "mutinynet"), id);
   assert.notEqual(solverId(card, network), id);
@@ -259,9 +260,9 @@ test("same-asset corridor cost estimates never request an RFQ or feed", async ()
   assert.deepEqual(names(await rankSolverMarkets(candidates, { network, preferences: { mode: "cost" }, amount: { on: "give", value: 2_000n }, fetchImpl })), ["b", "a"]);
 });
 
-test("Nostr cross-asset candidates stay eligible without fetching their advertised price feeds", async () => {
+test("open-card cross-asset candidates stay eligible without fetching their advertised price feeds", async () => {
   const unlisted = candidate("unlisted", makeMarket({ price_feed: "https://unlisted.example/price" }));
-  unlisted.card.sourceType = "nostr";
+  unlisted.card.sourceType = "transport";
   const curated = candidate("curated", makeMarket({ min_quote_amount: "1", price_feed: "https://curated.example/price" }));
   const calls: string[] = [];
   const opts = {

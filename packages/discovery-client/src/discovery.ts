@@ -11,7 +11,6 @@ import {
   marketPairKey,
   stableStringify,
   type AssetInfo,
-  type Card,
   type Corridor,
   type IndexMarket,
   type IndexSolver,
@@ -19,19 +18,26 @@ import {
   type NetworkIndex,
   type Side,
 } from "./types.ts";
-import { cardErrors, validateCard, validateIndex } from "./validate.ts";
-import { verifyCardSig } from "./canonical.ts";
-import { indexMarketFromCard } from "./project.ts";
+import { validateCard, validateIndex } from "./validate.ts";
+import type { CardTransport, TransportCardFetcher } from "./cardTransports.ts";
+import { discoverTransportCards, projectOpenCards, resolveTransportCards, type Listing } from "./signedCardDiscovery.ts";
 import { sideLimits } from "./pricing.ts";
 import { fetchText, type FetchLike } from "./feed.ts";
 import { defaultRegistryUrls } from "./registries.ts";
 
-export type SourceType = "registry" | "local" | "nostr";
+export { MAX_CARD_AGE_SECONDS, SOLVER_CARD_KIND, nostrCardTransport } from "./cardTransports.ts";
+export type {
+  CardTransport, CardTransportContext, NostrCardTransportOptions, OpenCardDiscovery, TransportCard, TransportCardFetcher,
+} from "./cardTransports.ts";
 
-/** A market plus its registry, local card or Nostr author provenance. */
+export type SourceType = "registry" | "local" | "transport";
+
+/** A market plus its discovery provenance. */
 export interface DiscoveredMarket extends IndexMarket {
   source: string;
   sourceType: SourceType;
+  /** Unix seconds, for markets discovered from unlisted authors. */
+  expiresAt?: number;
 }
 
 export const DEFAULT_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
@@ -121,30 +127,6 @@ export interface LocalCardInput {
   label?: string;
 }
 
-/** Nostr kind of the event carrying a solver's signed card; its `d` tag is the network. */
-export const SOLVER_CARD_KIND = 38859;
-export const MAX_CARD_AGE_SECONDS = 7200; // four solver heartbeats of 1800 s
-
-export interface TransportCard {
-  pubkey: string;
-  /** Event `created_at`, unix seconds. */
-  createdAt: number;
-  /** `JSON.parse(event.content)`; validated by the client, not the fetcher. */
-  card: unknown;
-}
-
-export interface TransportCardFetcher {
-  /** Latest event per author for this network. The fetcher authenticates DELIVERY (event signature);
-   *  the client authenticates CONTENT (card signature + rules). Rejecting is allowed; resolving [] is allowed. */
-  fetch(solvers: readonly IndexSolver[], network: Network): Promise<TransportCard[]>;
-}
-
-export interface NostrCardSource {
-  readonly relays: readonly string[];
-  /** Fetches the latest authenticated kind-38859 event per author for the network's `d` tag, without an author filter. */
-  fetch(network: Network, relays: readonly string[], signal?: AbortSignal): Promise<TransportCard[]>;
-}
-
 export interface DiscoverOptions extends Omit<FetchIndexOptions, "now"> {
   /** Registry URLs to follow, in priority order (the ranking tiebreak). Omitted
    *  follows the network's published index (internal, so it can move in a
@@ -156,8 +138,8 @@ export interface DiscoverOptions extends Omit<FetchIndexOptions, "now"> {
   network?: Network;
   /** Fetches listed solvers' signed cards; one passing every check replaces its listing's markets. */
   transportCards?: TransportCardFetcher;
-  /** Admits signed cards from unlisted authors on the configured discovery relays. */
-  nostrCards?: NostrCardSource;
+  /** Signed-card adapters in priority order, for listed refresh and open discovery. */
+  cardTransports?: readonly CardTransport[];
   /** Unix seconds, for index staleness and card age. A plain number is still accepted. */
   now?: number | (() => number);
 }
@@ -171,8 +153,6 @@ export interface SourceReport {
   warnings: string[];
   /** True when the URL is the network default (no `registries` passed), not caller-named. */
   fromDefault?: boolean;
-  /** Expiry in Unix seconds for each Nostr author that contributed markets. */
-  cardExpiresAt?: Readonly<Record<string, number>>;
 }
 
 export interface DiscoverResult {
@@ -191,159 +171,6 @@ function recordSource(sources: SourceReport[], warnings: string[], report: Sourc
   for (const w of report.warnings) warnings.push(`${report.source}: ${w}`);
 }
 
-interface Listing {
-  report: SourceReport;
-  markets: IndexMarket[];
-  solvers: IndexSolver[];
-  stale?: boolean;
-  /** Past STALE_LISTING_TRUST_FACTOR max-ages: its solvers were dropped too. */
-  expired?: boolean;
-  /** Solvers whose markets now come from their own transport card. */
-  delivered?: Set<string>;
-}
-
-function transportCardRejection(delivered: TransportCard, solver: IndexSolver, network: Network, now: number): string | undefined {
-  const card = delivered.card as Partial<Card> | null;
-  if (typeof card !== "object" || card === null || card.discovery_pubkey !== solver.discovery_pubkey || card.name !== solver.name) {
-    return "name or discovery_pubkey does not match the listing";
-  }
-  return signedCardRejection(card, network, now - delivered.createdAt);
-}
-
-function signedCardRejection(card: Partial<Card>, network: Network, age: number): string | undefined {
-  if (card.markets === undefined) return "a pointer carries no markets";
-  if (!verifyCardSig(card)) return "sig does not verify against discovery_pubkey";
-  const errors = cardErrors(card, network);
-  if (errors.length > 0) return `invalid card: ${errors.join("; ")}`;
-  if (!(age <= MAX_CARD_AGE_SECONDS)) return `stale: published ${age}s ago, max ${MAX_CARD_AGE_SECONDS}s`;
-  // Symmetric so a skewed wallet clock still accepts live cards, while a far-future date cannot keep a dead solver listed.
-  if (!(-age <= MAX_CARD_AGE_SECONDS)) return `dated ${-age}s in the future, max ${MAX_CARD_AGE_SECONDS}s`;
-  return undefined;
-}
-
-function latestTransportCards(delivered: TransportCard[]): Map<string, TransportCard> {
-  const latest = new Map<string, TransportCard>();
-  for (const entry of delivered) {
-    if (typeof entry?.pubkey !== "string" || !Number.isFinite(entry.createdAt)) continue;
-    const held = latest.get(entry.pubkey);
-    if (!held || entry.createdAt > held.createdAt) latest.set(entry.pubkey, entry);
-  }
-  return latest;
-}
-
-function projectTransportCard(card: Card, label: string, warnings: string[]): IndexMarket[] {
-  const markets: IndexMarket[] = [];
-  for (const market of card.markets ?? []) {
-    const projected = indexMarketFromCard(card, market);
-    if (projected.ok) markets.push(projected.market);
-    else warnings.push(`${label}: held out, no v0 asset id: ${projected.excluded}`);
-  }
-  return markets;
-}
-
-/** Replaces each listing's markets with its solver's delivered card where that card passes; a failed fetch is a warning on every listing that asked. */
-async function resolveTransportCards(
-  listings: Listing[],
-  fetcher: TransportCardFetcher,
-  network: Network,
-  now: number,
-): Promise<void> {
-  const identities = new Map<string, IndexSolver>();
-  for (const { solvers } of listings) for (const solver of solvers) identities.set(stableStringify(solver), solver);
-  if (identities.size === 0) return;
-  let delivered: TransportCard[];
-  try {
-    delivered = await fetcher.fetch([...identities.values()], network);
-    if (!Array.isArray(delivered)) throw new Error("fetch did not return an array");
-  } catch (e) {
-    const warning = `transport cards: ${e instanceof Error ? e.message : String(e)}`;
-    for (const listing of listings) if (listing.solvers.length > 0) listing.report.warnings.push(warning);
-    return;
-  }
-  const latest = latestTransportCards(delivered);
-  for (const listing of listings) {
-    for (const solver of listing.solvers) {
-      const found = latest.get(solver.discovery_pubkey);
-      if (!found) continue;
-      const rejection = transportCardRejection(found, solver, network, now);
-      if (rejection) {
-        listing.report.warnings.push(`transport card for ${solver.name} ignored: ${rejection}`);
-        continue;
-      }
-      const markets = projectTransportCard(found.card as Card, `transport card for ${solver.name}`, listing.report.warnings);
-      listing.markets = listing.markets.filter((m) => m.solver !== solver.name).concat(markets);
-      listing.report.marketCount = listing.markets.length;
-      (listing.delivered ??= new Set()).add(solver.name);
-    }
-  }
-}
-
-function normalizeRelay(value: string): string | undefined {
-  if (!/^wss?:\/\/[^/?#]+/i.test(value) || /^wss?:\/\/[^/?#]*@/i.test(value) || value.includes("#")) return;
-  try {
-    const url = new URL(value);
-    if (url.hostname && !url.username && !url.password) return url.href;
-  } catch {
-    return;
-  }
-}
-
-async function fetchNostrCards(source: NostrCardSource, network: Network, signal?: AbortSignal) {
-  const report: SourceReport = { source: "nostr", sourceType: "nostr", ok: false, marketCount: 0, warnings: [] };
-  try {
-    signal?.throwIfAborted();
-    const normalized = source.relays.map(normalizeRelay);
-    const relays = [...new Set(normalized.filter((relay): relay is string => relay !== undefined))];
-    if (relays.length === 0 || normalized.includes(undefined)) throw new Error("expected ws[s]:// discovery relay URLs without credentials or fragments");
-    const cards = await source.fetch(network, relays, signal);
-    signal?.throwIfAborted();
-    if (!Array.isArray(cards)) throw new Error("fetch did not return an array");
-    report.ok = true;
-    return { report, cards, relays };
-  } catch (error) {
-    report.error = error instanceof Error ? error.message : String(error);
-    return { report, cards: [], relays: [] };
-  }
-}
-
-function nostrListing(
-  { report, cards, relays }: Awaited<ReturnType<typeof fetchNostrCards>>,
-  listings: Listing[],
-  network: Network,
-  now: number,
-): Listing {
-  const listedKeys = new Set(listings.flatMap(({ markets }) => markets.map((market) => market.discovery_pubkey)));
-  const latest = latestTransportCards(cards);
-  const markets: IndexMarket[] = [];
-  const cardExpiresAt: Record<string, number> = {};
-  for (const pubkey of [...latest.keys()].sort()) {
-    if (listedKeys.has(pubkey)) continue;
-    const { card: input, createdAt } = latest.get(pubkey)!;
-    const card = input as Card | null;
-    const rejection = card?.discovery_pubkey === pubkey
-      ? signedCardRejection(card, network, now - createdAt)
-      : "discovery_pubkey does not match the event author";
-    if (rejection || !card) {
-      report.warnings.push(`card for ${pubkey} ignored: ${rejection}`);
-      continue;
-    }
-    const advertised = new Set(card.transports?.nostr.relays.map(normalizeRelay));
-    const allowed = relays.filter((relay) => advertised.has(relay));
-    if (allowed.length === 0) {
-      report.warnings.push(`card for ${pubkey} ignored: no advertised relay matches the configured discovery relays`);
-      continue;
-    }
-    const scopedCard = { ...card, transports: { nostr: { relays: allowed } } };
-    const projected = projectTransportCard(scopedCard, `card for ${pubkey}`, report.warnings);
-    if (projected.length === 0) continue;
-    markets.push(...projected);
-    cardExpiresAt[pubkey] = createdAt + MAX_CARD_AGE_SECONDS;
-  }
-  report.marketCount = markets.length;
-  if (markets.length > 0) report.cardExpiresAt = cardExpiresAt;
-  return { report, markets, solvers: [] };
-}
-
 // A stale index cannot vouch for the terms it snapshotted; a listed solver's own fresh signed card still can.
 function holdOutStaleSnapshots(listing: Listing): void {
   if (!listing.stale) return;
@@ -360,7 +187,7 @@ function holdOutStaleSnapshots(listing: Listing): void {
 }
 
 /**
- * Discover markets across followed registries, pinned local cards and configured Nostr relays.
+ * Discover markets across followed registries, pinned local cards and configured card transports.
  * Registry failures are isolated; local cards are schema-validated and those
  * that fail (or target another network) are skipped with a warning. The result
  * is deduped (byte-identical entries collapsed) and ranked per corridor-qualified leg pair by
@@ -373,12 +200,15 @@ export async function discover(opts: DiscoverOptions): Promise<DiscoverResult> {
   const registries = opts.registries ?? defaultRegistryUrls(network);
   // One reading for the index and the cards alike, taken before any fetch.
   const now = typeof opts.now === "function" ? opts.now() : (opts.now ?? Math.floor(Date.now() / 1000));
-  // Entries accumulate in source order (registries, local cards, then Nostr);
-  // the stable sort below preserves that order within equal (pair, fee) keys,
-  // which realizes the spec's "source order as tiebreak" without bookkeeping.
   const listings: Listing[] = [];
-
-  const openCards = opts.nostrCards && fetchNostrCards(opts.nostrCards, network, opts.signal);
+  const context = { network, now, signal: opts.signal };
+  const transports = [...(opts.cardTransports ?? [])];
+  const legacyFetcher = opts.transportCards;
+  if (legacyFetcher) transports.unshift({
+    name: "transport cards",
+    resolve: ({ network }, solvers) => legacyFetcher.fetch(solvers, network),
+  });
+  const openCards = discoverTransportCards(transports, context);
   const indexResults = await Promise.all(registries.map((url) => fetchIndex(url, { ...opts, network, now })));
 
   for (const r of indexResults) {
@@ -421,39 +251,30 @@ export async function discover(opts: DiscoverOptions): Promise<DiscoverResult> {
     listings.push({ report: { source, sourceType: "local", ok: true, marketCount: markets.length, warnings: [] }, markets, solvers });
   }
 
-  if (opts.transportCards) await resolveTransportCards(listings, opts.transportCards, network, now);
+  if (transports.some((transport) => transport.resolve)) await resolveTransportCards(listings, transports, context);
   for (const listing of listings) holdOutStaleSnapshots(listing);
-  if (openCards) listings.push(nostrListing(await openCards, listings, network, now));
+  const openResults = await openCards;
+  const listedMarkets = listings.flatMap(({ report, markets }) =>
+    markets.map((market) => ({ ...market, source: report.source, sourceType: report.sourceType })),
+  );
+  const openMarkets = projectOpenCards(openResults, listings, context);
   const sources: SourceReport[] = [];
   const warnings: string[] = [];
-  for (const { report } of listings) recordSource(sources, warnings, report);
-  const tagged = listings.flatMap(({ report, markets }) =>
-    markets.map((market) => ({
-      market,
-      source: report.sourceType === "nostr" ? `nostr:${market.discovery_pubkey}` : report.source,
-      sourceType: report.sourceType,
-    })),
-  );
+  for (const { report } of [...listings, ...openResults]) recordSource(sources, warnings, report);
 
-  // Drop byte-identical duplicates (same solver listed in two registries),
-  // keeping the earliest source.
   const seen = new Set<string>();
-  const deduped = tagged.filter((t) => {
-    const key = stableStringify(t.market);
+  const markets = [...listedMarkets, ...openMarkets].filter(({ source, sourceType, expiresAt, ...market }: DiscoveredMarket) => {
+    const key = stableStringify(market);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
 
-  deduped.sort((a, b) => {
-    // Identity is the corridor-qualified leg pair — bare asset ids would
-    // collapse e.g. a lightning-corridor BTC market and an onchain one.
-    const [ka, kb] = [marketPairKey(a.market), marketPairKey(b.market)];
+  markets.sort((a, b) => {
+    const [ka, kb] = [marketPairKey(a), marketPairKey(b)];
     if (ka !== kb) return ka < kb ? -1 : 1;
-    return a.market.fee_bps - b.market.fee_bps;
+    return a.fee_bps - b.fee_bps;
   });
-
-  const markets: DiscoveredMarket[] = deduped.map((t) => ({ ...t.market, source: t.source, sourceType: t.sourceType }));
   return { markets, sources, warnings };
 }
 

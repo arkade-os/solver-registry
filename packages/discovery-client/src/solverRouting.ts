@@ -28,8 +28,8 @@ export function solverId(
   card: Pick<DiscoveredMarket, "solver" | "source" | "discovery_pubkey"> & Partial<Pick<DiscoveredMarket, "sourceType">>,
   network: string,
 ): string {
-  if (card.sourceType === "nostr" && card.discovery_pubkey) {
-    return JSON.stringify([network, "nostr", card.discovery_pubkey]);
+  if (card.sourceType === "transport" && card.discovery_pubkey) {
+    return JSON.stringify([network, "transport", card.discovery_pubkey]);
   }
   return JSON.stringify([network, card.sourceType ?? "unknown", card.source, card.solver, card.discovery_pubkey ?? null]);
 }
@@ -120,7 +120,7 @@ export async function rankSolverMarkets<T extends SolverMarket>(
       const { card } = candidate;
       const id = solverId(card, options.network);
       const cooling = deprioritized.has(id);
-      const estimate = !cooling && (card.sourceType !== "nostr" || isSameAssetMarket(card));
+      const estimate = !cooling && (card.sourceType !== "transport" || isSameAssetMarket(card));
       let cost: bigint | undefined;
       try {
         const plan = estimate ? await quoteOffer(card, {

@@ -45,9 +45,10 @@ configured relay without an author filter. Publish and refresh the card on a
 relay that the card itself advertises and that clients query. No registry PR
 is needed for relay discovery.
 
-Relay discovery is opt-in. The event and card signatures attest to the
-publishing key's claims. When a registry or pinned card already supplies
-markets for that key, its markets keep their original provenance. See the
+Relay discovery is opt-in through `cardTransports`. Keep the default registry
+for mixed discovery or pass `registries: []` for relay-only discovery. The event
+and card signatures attest to the publishing key's claims. A usable market
+from a registry or pinned card takes precedence for that key. See the
 [client examples](packages/discovery-client/README.md#discovering-unlisted-authors-over-nostr).
 
 ## Add a solver to this registry
@@ -109,8 +110,8 @@ meaningfully different, and opting out is deliberate.
 [`@arkade-os/solver-discovery`](packages/discovery-client/) is the maker-flow
 client package. It provides:
 
-- `discover`, `listMarkets`, and `bestMarket` for registry, pinned card, and
-  Nostr discovery and market selection.
+- `discover`, `listMarkets`, and `bestMarket` for market discovery and
+  selection across registry listings, pinned cards, and card transports.
 - `quoteOffer` / `planOffer` for exact `wantAmount` planning from solver feeds.
 - `@arkade-os/solver-discovery/react` with `useOfferQuote` for linked
   base/quote inputs in React apps.

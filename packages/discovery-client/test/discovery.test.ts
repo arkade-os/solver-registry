@@ -7,10 +7,10 @@ import {
   selectMarkets,
   bestMarket,
   MAX_CARD_AGE_SECONDS,
-  type NostrCardSource,
   type TransportCard,
   type TransportCardFetcher,
 } from "../src/discovery.ts";
+import { nostrCardTransport, type CardTransport } from "../src/index.ts";
 import { quoteOffer } from "../src/offer.ts";
 import { registryIndexUrl } from "../src/registries.ts";
 import { NETWORKS, type IndexSolver } from "../src/types.ts";
@@ -445,7 +445,7 @@ test("transport cards: a pinned card with a nostr transport is an identity, and 
 });
 
 const DISCOVERY_RELAY = "wss://relay.example.com/";
-const openNostr = (cards: TransportCard[]): NostrCardSource => ({ relays: [DISCOVERY_RELAY], fetch: async () => cards });
+const openNostr = (cards: TransportCard[]) => nostrCardTransport({ relays: [DISCOVERY_RELAY], fetch: async () => cards });
 
 test("Nostr: discovers an unlisted author without a registry, and scopes RFQ relays", async () => {
   const card = signed({ ...liveCard("eve", 1, EVE.pk),
@@ -457,93 +457,159 @@ test("Nostr: discovers an unlisted author without a registry, and scopes RFQ rel
   const res = await discover({
     registries: [], now: NOW, signal: controller.signal,
     fetchImpl: async () => { registryCalls++; throw new Error("unexpected registry call"); },
-    nostrCards: {
+    cardTransports: [nostrCardTransport({
       relays: ["wss://RELAY.example.com:443", DISCOVERY_RELAY],
-      fetch: async (network, relays, signal) => {
+      fetch: async ({ network, now, signal }, relays) => {
         assert.equal(network, "bitcoin");
+        assert.equal(now, NOW);
         assert.deepEqual(relays, [DISCOVERY_RELAY]);
         assert.equal(signal, controller.signal);
         return [delivered(card, EVE.pk, NOW - 60)];
       },
-    },
+    })],
   });
   assert.equal(registryCalls, 0);
-  assert.deepEqual(marketsOf(res), [["eve", 1, `nostr:${EVE.pk}`, "nostr"]]);
+  assert.deepEqual(marketsOf(res), [["eve", 1, `nostr:${EVE.pk}`, "transport"]]);
   assert.deepEqual(res.markets[0].transports, { nostr: { relays: [DISCOVERY_RELAY] } });
-  assert.deepEqual(res.sources, [{ source: "nostr", sourceType: "nostr", ok: true, marketCount: 1, warnings: [], cardExpiresAt: { [EVE.pk]: NOW - 60 + MAX_CARD_AGE_SECONDS } }]);
+  assert.equal(res.markets[0].expiresAt, NOW - 60 + MAX_CARD_AGE_SECONDS);
+  assert.deepEqual(res.sources, [{ source: "nostr", sourceType: "transport", ok: true, marketCount: 1, warnings: [] }]);
 });
 
 test("Nostr: registry and local markets win for their own keys while names can collide", async () => {
   const res = await discover({
     registries: [REG_T], now: NOW, fetchImpl: mockFetch(tRoutes),
     localCards: [{ card: liveCard("pat", 40, PAT.pk) }],
-    nostrCards: openNostr([
+    cardTransports: [openNostr([
       delivered(signed(liveCard("renamed-carol", 2))),
       delivered(signed(liveCard("pat", 1, PAT.pk), PAT.sk), PAT.pk),
       delivered(signed(liveCard("carol", 3, EVE.pk), EVE.sk), EVE.pk, NOW + 100),
-    ]),
+    ])],
   });
   assert.deepEqual(marketsOf(res), [
-    ["carol", 3, `nostr:${EVE.pk}`, "nostr"], ["carol", 25, REG_T, "registry"], ["pat", 40, "local:pat", "local"],
+    ["carol", 3, `nostr:${EVE.pk}`, "transport"], ["carol", 25, REG_T, "registry"], ["pat", 40, "local:pat", "local"],
   ]);
-  assert.deepEqual(res.sources[2].cardExpiresAt, { [EVE.pk]: NOW + 100 + MAX_CARD_AGE_SECONDS });
+  assert.deepEqual(res.markets.map((m) => m.expiresAt), [NOW + 100 + MAX_CARD_AGE_SECONDS, undefined, undefined]);
 });
 
 test("Nostr: the newest event wins for the author even when its card is rejected", async () => {
   const res = await discover({
     registries: [], now: NOW,
-    nostrCards: openNostr([
+    cardTransports: [openNostr([
       delivered(signed(liveCard("carol", 20)), CAROL.pk, NOW - 1),
       delivered(null),
       delivered(signed(liveCard("pat-old", 1, PAT.pk), PAT.sk), PAT.pk, NOW - 30),
       delivered(signed(liveCard("pat", 5, PAT.pk), PAT.sk), PAT.pk, NOW - 5),
       delivered(signed(liveCard("eve", 6, EVE.pk), EVE.sk), EVE.pk, NOW - 30),
-    ]),
+    ])],
   });
-  assert.deepEqual(marketsOf(res), [["pat", 5, `nostr:${PAT.pk}`, "nostr"], ["eve", 6, `nostr:${EVE.pk}`, "nostr"]]);
+  assert.deepEqual(marketsOf(res), [["pat", 5, `nostr:${PAT.pk}`, "transport"], ["eve", 6, `nostr:${EVE.pk}`, "transport"]]);
   assert.match(res.warnings[0], /does not match the event author/);
-  assert.deepEqual(res.sources[0].cardExpiresAt, {
-    [PAT.pk]: NOW - 5 + MAX_CARD_AGE_SECONDS,
-    [EVE.pk]: NOW - 30 + MAX_CARD_AGE_SECONDS,
-  });
+  assert.deepEqual(res.markets.map((m) => m.expiresAt), [NOW - 5 + MAX_CARD_AGE_SECONDS, NOW - 30 + MAX_CARD_AGE_SECONDS]);
 });
 
 test("Nostr: rejects invalid cards, wrong authors and networks, and unconfigured RFQ relays", async () => {
   const otherRelay = signed({ ...liveCard("carol", 5), transports: { nostr: { relays: ["wss://other.example.com"] } } });
   const rejected = REJECTED.slice(1).map(([name, card, reason]) => [name, card, name === "a card naming another key" ? /does not match the event author/ : reason] as const);
   for (const [name, card, reason] of [...rejected, ["unconfigured relay", delivered(otherRelay), /no advertised relay matches/] as const]) {
-    const res = await discover({ registries: [], now: NOW, nostrCards: openNostr([card]) });
+    const res = await discover({ registries: [], now: NOW, cardTransports: [openNostr([card])] });
     assert.deepEqual(res.markets, [], name);
     assert.equal(res.sources[0].ok, true, name);
-    assert.equal(res.sources[0].cardExpiresAt, undefined, name);
     assert.match(res.warnings[0], reason, name);
   }
+});
+
+test("Nostr: a signed spot card still needs an advertised discovery relay", async () => {
+  const spot = signed({ version: 0, name: "carol", discovery_pubkey: CAROL.pk, markets: [makeMarket()] });
+  const res = await discover({ registries: [], now: NOW, cardTransports: [openNostr([delivered(spot)])] });
+  assert.deepEqual(res.markets, []);
+  assert.equal(res.sources[0].ok, true);
+  assert.match(res.warnings[0], /no advertised relay matches/);
 });
 
 test("Nostr: a relay failure does not hide registry markets, and an empty response succeeds", async () => {
   const broken = await discover({
     registries: [REG_T], now: NOW, fetchImpl: mockFetch(tRoutes),
-    nostrCards: { relays: [DISCOVERY_RELAY], fetch: async () => { throw new Error("relays down"); } },
+    cardTransports: [nostrCardTransport({ relays: [DISCOVERY_RELAY], fetch: async () => { throw new Error("relays down"); } })],
   });
   assert.deepEqual(marketsOf(broken), [["carol", 25, REG_T, "registry"]]);
   assert.deepEqual(broken.warnings, ["nostr: relays down"]);
   assert.equal(broken.sources[1].ok, false);
 
-  const empty = await discover({ registries: [], now: NOW, nostrCards: openNostr([]) });
-  assert.deepEqual(empty.sources, [{ source: "nostr", sourceType: "nostr", ok: true, marketCount: 0, warnings: [] }]);
+  const empty = await discover({ registries: [], now: NOW, cardTransports: [openNostr([])] });
+  assert.deepEqual(empty.sources, [{ source: "nostr", sourceType: "transport", ok: true, marketCount: 0, warnings: [] }]);
 });
 
 test("Nostr: does not call the transport with invalid relays or an aborted signal", async () => {
   let calls = 0;
   const fetch = async () => { calls++; return []; };
   for (const relay of ["https://relay.example.com", "wss://user@relay.example.com", "wss://relay.example.com/#"]) {
-    const res = await discover({ registries: [], nostrCards: { relays: [relay], fetch } });
+    const res = await discover({ registries: [], cardTransports: [nostrCardTransport({ relays: [relay], fetch })] });
     assert.equal(res.sources[0].ok, false);
     assert.match(res.warnings[0], /expected ws\[s\]:\/\/ discovery relay/);
   }
-  const res = await discover({ registries: [], signal: AbortSignal.abort(), nostrCards: { relays: [DISCOVERY_RELAY], fetch } });
+  const res = await discover({ registries: [], signal: AbortSignal.abort(), cardTransports: [nostrCardTransport({ relays: [DISCOVERY_RELAY], fetch })] });
   assert.equal(res.sources[0].ok, false);
   assert.equal(calls, 0);
+});
+
+test("card transports share listed resolution and opt-in discovery alongside the default registry", async () => {
+  const registry = registryIndexUrl("bitcoin");
+  const signal = new AbortController().signal;
+  const result = await discover({
+    now: NOW,
+    signal,
+    fetchImpl: mockFetch({ [registry]: tRoutes[REG_T] }),
+    cardTransports: [nostrCardTransport({
+      relays: [DISCOVERY_RELAY],
+      async resolve({ network, now, signal: requestSignal }, solvers) {
+        assert.deepEqual([network, now, requestSignal], ["bitcoin", NOW, signal]);
+        assert.deepEqual(solvers, [listed("carol", CAROL.pk), listed("pat", PAT.pk)]);
+        return [delivered(signed(liveCard("carol", 5)))];
+      },
+      async fetch() {
+        return [delivered(signed(liveCard("pat", 7, PAT.pk), PAT.sk), PAT.pk)];
+      },
+    })],
+  });
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.sources[0].fromDefault, true);
+  assert.deepEqual(marketsOf(result), [["carol", 5, registry, "registry"], ["pat", 7, `nostr:${PAT.pk}`, "transport"]]);
+});
+
+test("open card transports isolate failures and apply the latest authenticated replacement across adapters", async () => {
+  const adapter = (name: string, cards: TransportCard[]): CardTransport => ({
+    name,
+    async discover() { return { cards, quoteRelays: [DISCOVERY_RELAY] }; },
+  });
+  const result = await discover({
+    registries: [], now: NOW,
+    cardTransports: [
+      adapter("first", [
+        delivered(signed(liveCard("carol", 1)), CAROL.pk, NOW - 1),
+        delivered(signed(liveCard("pat-old", 2, PAT.pk), PAT.sk), PAT.pk, NOW - 1),
+      ]),
+      { name: "offline", async discover() { throw new Error("unavailable"); } },
+      adapter("second", [delivered(null), delivered(signed(liveCard("pat", 7, PAT.pk), PAT.sk), PAT.pk)]),
+    ],
+  });
+  assert.deepEqual(marketsOf(result), [["pat", 7, `second:${PAT.pk}`, "transport"]]);
+  assert.deepEqual(result.sources.map(({ source, ok, marketCount }) => [source, ok, marketCount]), [
+    ["first", true, 0], ["offline", false, 0], ["second", true, 1],
+  ]);
+  assert.equal(result.warnings[0], "offline: unavailable");
+  assert.match(result.warnings[1], /^second:.*does not match the event author/);
+});
+
+test("open card transports can use a matching relay from another copy of the same publication", async () => {
+  const card = signed(liveCard("carol", 5));
+  const unrelated = nostrCardTransport({
+    relays: ["wss://unrelated.example.com"], fetch: async () => [delivered(card)],
+  });
+  const matching = openNostr([delivered(structuredClone(card))]);
+  const result = await discover({ registries: [], now: NOW, cardTransports: [unrelated, matching] });
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.markets.length, 1);
+  assert.deepEqual(result.markets[0].transports?.nostr.relays, [DISCOVERY_RELAY]);
 });
 
 test("quoteOffer: end-to-end from discovered market to exact want amount", async () => {

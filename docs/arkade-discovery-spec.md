@@ -12,7 +12,7 @@ Every market side names its **corridor** — the rail it settles on — `arkade`
 
 Anyone can run a registry: it's a repo layout and a workflow, not an instance. Clients follow a *set* of registries and can additionally pin solver cards directly, so no repo owner is a gatekeeper or single point of failure — a solver rejected or dropped by every registry is still reachable by any client that adds its card by hand (the token-list pattern). The reference registry's per-network index is the default set: a client given no registries follows it for the wallet's network, while an explicitly empty list follows none. Keeping that default internal (rather than a table in each client) is what lets the URLs, or the fetch mechanism, move without a client change.
 
-Each registry's PR review curates its listings. A listed solver may publish its own signed markets over its transports. Clients can also opt in to discovering unlisted signed cards from configured Nostr relays (see *Transport-delivered cards* and *Open Nostr discovery*). A published card authenticates the publishing key and its market claims. A spot card needs a key to be discovered from Nostr, and an unsigned spot card can still appear in a registry. Corridor cards carry `discovery_pubkey`, `transports`, and `sig` for the RFQ rendezvous. The appendix describes the dormant signed-quote proposal for spot markets.
+Each registry's PR review curates its listings. A listed solver may publish its own signed markets over its transports. Clients can also opt in to discovering unlisted signed cards from configured Nostr relays (see *Transport-delivered cards* and *Open Nostr discovery*). A published card authenticates the publishing key and its market claims. An unsigned spot card can appear in a registry. Open Nostr discovery requires a signed card with an advertised relay, including for spot markets. Corridor cards carry `discovery_pubkey`, `transports`, and `sig` for the RFQ rendezvous. The appendix describes the dormant signed-quote proposal for spot markets.
 
 ## Solver card
 
@@ -239,6 +239,11 @@ A solver keeps its markets current without a PR by publishing its signed card �
 1. The identities are every fetched index's `solvers` plus every pinned card carrying `discovery_pubkey` and a nostr transport. The client fetches the latest card per key for its network in one request.
 2. A delivered card counts only if its event author, its `discovery_pubkey`, and the listing's key are the same key and its `name` is the listing's; it meets every rule CI applies to a card for that network and carries `markets` (a pointer delivered this way resolves nothing); its `sig` verifies; and its `created_at` is within 7200 s of the client's clock either way — four of the reference solver's 1800 s heartbeats. The bound is symmetric so a skewed wallet clock still accepts live cards, while a far-future date cannot keep a dead solver listed.
 3. A card that counts replaces that listing's markets, projected into index shape (short `id` plus `caip19_id`) and attributed to the listing's source, so source-based policy still applies. Any failure is a warning on that source and leaves the listing's own markets — none, for a pointer — in place.
+
+A card-delivery adapter authenticates each transport message, including the
+author and publication timestamp. Discovery independently validates the
+embedded signed card. The card's `transports` map describes the RFQ rendezvous.
+In v0 that rendezvous uses Nostr.
 
 ### Open Nostr discovery
 
