@@ -1,4 +1,5 @@
 import type { Card, IndexSolver, Network } from "./types.ts";
+import type { NostrReaderPool } from "./nostrCardReader.ts";
 
 /** Nostr kind of the event carrying a solver's signed card; its `d` tag is the network. */
 export const SOLVER_CARD_KIND = 38859;
@@ -37,12 +38,18 @@ export interface CardTransport {
 
 export interface NostrCardTransportOptions {
   readonly relays: readonly string[];
-  /** Verify kind, network `d` tag, and event signature before returning the latest envelope including its signed timestamp. */
-  fetch(context: CardTransportContext, relays: readonly string[]): Promise<readonly TransportCard[]>;
+  /** Shared pool to borrow when running the default reader. */
+  readonly pool?: NostrReaderPool;
+  /** Default reader deadline in milliseconds. Defaults to 5000. */
+  readonly timeoutMs?: number;
+  /** An override must authenticate the event signature, author, network `d` tag and timestamp. */
+  fetch?(context: CardTransportContext, relays: readonly string[]): Promise<readonly TransportCard[]>;
   resolve?: CardTransport["resolve"];
 }
 
-export function nostrCardTransport({ relays, fetch, resolve }: NostrCardTransportOptions): CardTransport {
+export function nostrCardTransport({
+  relays, fetch, resolve, pool, timeoutMs,
+}: NostrCardTransportOptions): CardTransport & Required<Pick<CardTransport, "discover">> {
   return {
     name: "nostr",
     resolve,
@@ -52,7 +59,10 @@ export function nostrCardTransport({ relays, fetch, resolve }: NostrCardTranspor
         throw new Error("expected ws[s]:// discovery relay URLs without credentials or fragments");
       }
       const quoteRelays = [...new Set(normalized.filter((relay): relay is string => relay !== undefined))];
-      return { cards: await fetch(context, quoteRelays), quoteRelays };
+      const cards = fetch
+        ? await fetch(context, quoteRelays)
+        : await (await import("./nostrCardReader.ts")).readNostrCards(context, quoteRelays, pool, timeoutMs);
+      return { cards, quoteRelays };
     },
   };
 }

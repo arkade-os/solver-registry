@@ -45,7 +45,8 @@ configured relay without an author filter. Publish and refresh the card on a
 relay that the card itself advertises and that clients query. No registry PR
 is needed for relay discovery.
 
-Relay discovery is opt-in through `cardTransports`. Keep the default registry
+Relay discovery is opt-in through `cardTransports`. `nostrCardTransport({ relays })`
+includes an authenticated event reader. Keep the default registry
 for mixed discovery or pass `registries: []` for relay-only discovery. The event
 and card signatures attest to the publishing key's claims. A usable market
 from a registry or pinned card takes precedence for that key. See the

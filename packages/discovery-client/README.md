@@ -5,10 +5,9 @@ A tiny, portable **ESM** client for the consumer (maker) side of the
 the price feeds solvers advertise, rank markets, convert amounts, and compute the
 `wantAmount` for an offer.
 
-- **Runs everywhere** — browser, Node, and Expo / React Native. The root
-  entrypoint's only runtime dependencies are the pure-JS `@noble/curves` and
-  `@noble/hashes`, for card signatures; `fetch` is the global one (and it's
-  injectable).
+- **Runs everywhere** — browser, Node, and Expo / React Native. Registry
+  queries use global `fetch` by default, with an injectable override. Nostr
+  discovery loads its relay reader only when configured.
 - **No `eval` / `new Function`** — validation is hand-rolled, so it works under a
   strict CSP and on Hermes (React Native), where JSON-Schema engines like Ajv
   fail.
@@ -236,8 +235,8 @@ context with `network`, `now` in Unix seconds, and `signal`.
 
 Adapters handle transport I/O and message authentication. Discovery verifies
 and validates the signed cards, then merges and ranks the markets. The card's
-`transports` field describes its RFQ rendezvous. The package opens no sockets
-for card delivery.
+`transports` field describes its RFQ rendezvous. Relay connections open only
+when a configured adapter queries them.
 
 For each author in a discovery or refresh query, the newest authenticated
 publication wins. Equal publication times use the configured adapter order.
@@ -282,22 +281,22 @@ import { discover, nostrCardTransport } from "@arkade-os/solver-discovery";
 const { markets, sources } = await discover({
   network: "bitcoin",
   registries: [],
-  cardTransports: [nostrCardTransport({
-    relays: ["wss://nostr.arkade.sh"],
-    fetch: ({ network, signal }, relays) => querySignedSolverEvents(network, relays, signal),
-  })],
+  cardTransports: [nostrCardTransport({ relays: ["wss://nostr.arkade.sh"] })],
 });
 ```
 
-Implement the fetcher with your Nostr client. Query kind `SOLVER_CARD_KIND`
-with `#d` equal to the selected network and no `authors` filter. Verify the
-event kind, network tag, and event signature, which binds the author and
-`created_at` to the content. Return the latest authenticated event per key as
-`{ pubkey, createdAt, card }`. Use the signed `created_at` for `createdAt` and
-set `card` to `null` if that event's content cannot be parsed. Keep the latest
-event even when its card is invalid so an older publication cannot stand in
-for it. Reject when the query fails. To also refresh listed cards through this
-adapter, pass a `resolve` callback with the signature above.
+The built-in reader queries kind `SOLVER_CARD_KIND` using the selected
+network's `d` tag, verifies the event signatures, and returns the latest
+authenticated publication per key. It uses the platform WebSocket or Node's
+`ws` fallback, waits up to `timeoutMs` (5 seconds by default), and closes the
+connections it owns. Pass `pool` to share an existing Nostr pool.
+
+A custom `fetch` can replace the reader. It must authenticate the event kind,
+network tag, author, and signed `created_at`, then return the latest event per
+key as `{ pubkey, createdAt, card }`. Set `card` to `null` if the latest event's
+content cannot be parsed, so an older publication cannot stand in for it.
+Reject when the query fails. To also refresh listed cards through this adapter,
+pass a `resolve` callback with the signature above.
 
 `discover()` checks that the full card is valid on the selected network, that
 its signature verifies under the event author's key, and that the event is
@@ -367,7 +366,7 @@ package entrypoint does not import React.
 | Export | Purpose |
 |---|---|
 | `discover(opts)` | Fetch, merge, dedupe, and rank markets from registries, pinned cards, and `cardTransports`. Defaults to `network: "bitcoin"`. Omit `registries` to follow the network's published index. Pass `[]` for no indexes or a list of URLs to override the default. |
-| `nostrCardTransport({ relays, fetch, resolve? })` | Create a card transport for open Nostr discovery using an authenticated event reader. An optional `resolve` also refreshes listed cards. |
+| `nostrCardTransport({ relays })` | Create a card transport for open Nostr discovery with an authenticated reader. Optional `timeoutMs`, `pool`, and `fetch` customize the read. An optional `resolve` refreshes listed cards. |
 | `verifyCardSig(card)` | Whether the card's `sig` is its `discovery_pubkey`'s BIP340 signature over the canonical JSON. |
 | `defaultRegistryUrls(network)` / `registryIndexUrl(network)` / `REGISTRY_INDEX_URLS` | The published index URL(s) for a network — the default `discover()` reads, exported so callers can surface or override it instead of hand-copying it. |
 | `fetchIndex(url, opts)` | Fetch + validate a single per-network index (never throws). Defaults to `network: "bitcoin"`. |
