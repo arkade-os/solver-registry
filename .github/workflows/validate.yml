@@ -1,8 +1,6 @@
 name: Validate
 
-# The reducer and its tests are load-bearing on the schemas, the client
-# package sources (scripts/reduce.ts imports from packages/discovery-client),
-# and the fixtures — validate on changes to any of them, not just cards.
+# Validate changes to cards, schemas, the reducer, its dependencies, and fixtures.
 on:
   pull_request:
     branches:
@@ -13,7 +11,6 @@ on:
       - package.json
       - pnpm-lock.yaml
       - scripts/**
-      - packages/**
       - tests/**
       - index.html
       - .github/workflows/validate.yml
@@ -36,13 +33,6 @@ jobs:
 
       - name: Run tests
         run: pnpm test
-
-      # The client has its own lockfile, outside the root install, and
-      # `pnpm test` strips types without checking them.
-      - name: Typecheck the discovery client
-        run: |
-          pnpm -C packages/discovery-client install --frozen-lockfile
-          pnpm -C packages/discovery-client typecheck
 
       # The reducer appends its per-card validation report to the job summary
       # via GITHUB_STEP_SUMMARY when that variable is set.

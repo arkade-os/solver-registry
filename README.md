@@ -50,7 +50,7 @@ includes an authenticated event reader. Keep the default registry
 for mixed discovery or pass `registries: []` for relay-only discovery. The event
 and card signatures attest to the publishing key's claims. A usable market
 from a registry or pinned card takes precedence for that key. See the
-[client examples](packages/discovery-client/README.md#discovering-unlisted-authors-over-nostr).
+[client examples](https://github.com/arkade-os/ts-sdk/tree/master/packages/solver-discovery#discovering-unlisted-authors-over-nostr).
 
 ## Add a solver to this registry
 
@@ -108,8 +108,8 @@ meaningfully different, and opting out is deliberate.
 
 [![npm](https://img.shields.io/npm/v/%40arkade-os%2Fsolver-discovery)](https://www.npmjs.com/package/@arkade-os/solver-discovery)
 
-[`@arkade-os/solver-discovery`](packages/discovery-client/) is the maker-flow
-client package. It provides:
+[`@arkade-os/solver-discovery`](https://www.npmjs.com/package/@arkade-os/solver-discovery)
+is the maker-flow client package. It provides:
 
 - `discover`, `listMarkets`, and `bestMarket` for market discovery and
   selection across registry listings, pinned cards, and card transports.
@@ -117,7 +117,7 @@ client package. It provides:
 - `@arkade-os/solver-discovery/react` with `useOfferQuote` for linked
   base/quote inputs in React apps.
 
-See the package README for install, API, and release instructions.
+See the [SDK package README](https://github.com/arkade-os/ts-sdk/tree/master/packages/solver-discovery) for install, API, and release instructions.
 
 ## Repo layout
 
@@ -130,12 +130,14 @@ schema/card.schema.json    what a solver PRs
 schema/index.schema.json   what CI publishes
 index.html                 landing page served at the Pages base URL
 scripts/reduce.ts          the reducer: pnpm reduce
-scripts/canonical.ts       fixture signing (verification lives in the client)
 tests/                     golden index, rejection cases, sort/determinism
-packages/discovery-client/ @arkade-os/solver-discovery: the maker-flow client lib
 ```
 
 ## Reducer
+
+The reducer uses the published `@arkade-os/solver-discovery` package for shared
+card validation, signature verification, and index projection. Its exact version
+is pinned in `package.json`.
 
 ```
 pnpm install
@@ -160,13 +162,11 @@ which card failed and why without digging through logs.
 ## CI
 
 - `validate.yml` runs on PRs that change the cards, schemas, reducer,
-  client package, or tests: schema/signature checks
-  plus the reducer in `--check` mode, so a broken card can't merge. If you make
-  this check required, scope that rule to solver changes; a globally required
-  path-filtered workflow can block package-only PRs because GitHub skips it.
-- `publish.yml` runs on pushes to `master` that change anything shaping the
-  published artifacts (cards, schemas, reducer, client sources, landing page):
-  re-validates (never publishes on failure), then builds and deploys
+  dependency manifests, or tests. It checks schema and signatures and runs the
+  reducer in `--check` mode. If you require this check, scope the rule to the
+  workflow's path filter. GitHub skips the workflow on other PRs.
+- `publish.yml` runs on pushes to `master` that change the cards, schemas,
+  reducer, dependency pins, or landing page. It validates, builds, and deploys
   `bitcoin.json` / `signet.json` / `mutinynet.json` / `regtest.json` to GitHub Pages.
 
 ## Run your own registry
