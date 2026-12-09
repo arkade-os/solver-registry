@@ -12,7 +12,7 @@ Every market side names its **corridor** — the rail it settles on — `arkade`
 
 Anyone can run a registry: it's a repo layout and a workflow, not an instance. Clients follow a *set* of registries and can additionally pin solver cards directly, so no repo owner is a gatekeeper or single point of failure — a solver rejected or dropped by every registry is still reachable by any client that adds its card by hand (the token-list pattern). The reference registry's per-network index is the default set: a client given no registries follows it for the wallet's network, while an explicitly empty list follows none. Keeping that default internal (rather than a table in each client) is what lets the URLs, or the fetch mechanism, move without a client change.
 
-Trust anchors to each registry repo and its PR review, not to keys: a registry lists who is trusted, and a listed solver may publish its own signed markets over its transports (see *Transport-delivered cards*). A live-quote layer with signed events is specced as **v1, dormant** — see the appendix. Spot cards may advertise keys for RFQ. Corridor cards carry `discovery_pubkey`, `transports`, and `sig` today, because their rendezvous is live data a maker will actually contact (see Corridor markets).
+Each registry's PR review curates its listings. A listed solver may publish its own signed markets over its transports. Clients can also opt in to discovering unlisted signed cards from configured Nostr relays (see *Transport-delivered cards* and *Open Nostr discovery*). A verified card signature ties the market claims to the publishing key. A spot card may be listed without a signature and may advertise a Nostr rendezvous for RFQ. Open Nostr discovery requires a signed card with an advertised relay, including for spot markets. Corridor cards carry `discovery_pubkey`, `transports`, and `sig` for the RFQ rendezvous. The appendix describes the dormant signed-quote proposal for spot markets.
 
 ## Solver card
 
@@ -111,7 +111,7 @@ The two negotiation kinds moved out of NIP-01's regular range into the ephemeral
 
 The `t` tag on kind 24860 is the *same* canonical leg-pair key this document defines for the v1 appendix's `d` tag — the two full asset ids, corridor and all, base leg first — and for the same reason: both sides must derive it identically or the subscription silently matches nothing. One derivation, two layers; if either changes, both change.
 
-**Trust rule.** A card delivered over a transport counts only if its `discovery_pubkey` is listed in a registry the client follows — as a full card or a pointer — or in a card the user pinned; a card from any other key is ignored. Review of a listed solver covers its identity once; its markets — fees, bounds, `price_feed` — are then the solver's own signed statement.
+**Trust rule.** Listed refresh uses keys from followed registries and user-pinned cards. A registry can list a key through a full card or a pointer. Registry review covers the solver's identity. A signed card that refreshes a listing carries the solver's own fees, bounds, and `price_feed`. A client accepts cards from unlisted keys only by opting in to *Open Nostr discovery* below.
 
 **Corridor rendezvous authentication.** The advertised key identifies the RFQ recipient for any market using RFQ. Cards with a corridor market MUST carry `discovery_pubkey`, `sig`, and `transports`. CI verifies the signature. A wrong rendezvous cannot lose funds — the maker derives and verifies every contract locally before funding, exactly as with spot offers — but it can misdirect makers into silence, which is why it must carry the solver's own signature rather than just the PR author's word. This pulls the v1 appendix's key material forward for corridor cards; the live-quote layer itself stays dormant. (The signature requirement gates *listing*: a user-pinned local corridor card needs only `discovery_pubkey` and `transports` — pinning is the user's own trust decision.)
 
@@ -205,14 +205,14 @@ On every merge to the default branch, CI, independently per network directory:
 }
 ```
 
-PR validation runs the same schema checks, so a broken card can't merge. The per-network indexes are the only artifacts clients consume; cards are the only artifact solvers touch.
+PR validation runs the same schema checks as the reducer. Clients read the per-network indexes and can also resolve signed cards through transports.
 
 Older discovery clients can reject an entire published index containing a negative `price_decimals`. Keep such markets out of a shared index until its consumers support signed exponents.
 
 ## Maker flow
 
 1. For each followed registry, fetch the index for the wallet's network — `<base-url>/<network>.json` (TTL-cache ~10 min). A client given no registry list follows the reference registry's published index for that network by default — an internal default, so no client-side table is needed and the URLs may change across releases; an explicitly empty list means follow no registry, which a private deployment uses to refuse the public list, and a non-empty list replaces the default rather than merging with it. Network names follow `arkade-os/ts-sdk`; `bitcoin` is the default main Bitcoin network. Reject unknown `version` or a `network` mismatch. Treat an old `generated_at` (suggested: > 7 days; the reference registry republishes daily) as stale: warn, hold out the markets the index itself carries, and keep resolving the solvers it lists over their transports, whose fresh signed cards still count. A stale index cannot vouch for the terms it snapshotted, but it still names who is listed, until it is four max-ages old (suggested: 28 days): past that it vouches for no one, and none of its solvers resolves, so a registry's removal of a solver cannot be outlasted by a client stuck on an old index. Registry failures are isolated: one unreachable or invalid registry never blocks pricing from the others or from locally pinned cards.
-2. Merge: union of all markets across followed registries plus local cards — after transport-delivered cards replace their listings' markets (below) — tagged with their source. Drop byte-identical duplicates (the same solver listed in two registries); otherwise entries are distinct per source — `name` is only unique within a registry. Re-rank the merged set per leg pair (`base_asset.id`/`quote_asset.id`) ascending by `fee_bps`, source order as tiebreak; a side's ticker is display only and never a grouping key — grouping by ticker, or by an asset id with its corridor stripped, would collapse markets on different rails. Filter by leg pair, by receive-side solvability (only markets whose receive side is enabled — `max > 0` — qualify; if no market in the merged set solves that side, the direction MUST NOT be offered), and by size against the receive side's bounds. The ranking is a static proxy — direct offers price from the advertised feed, and RFQ trades use the solver's quote.
+2. Merge: combine followed registries and local cards after signed cards refresh their listings. If open Nostr discovery is enabled, include its eligible markets. Tag each market with its source. Drop byte-identical duplicates (the same solver listed in two registries); otherwise entries are distinct per source — `name` is only unique within a registry. Re-rank the merged set per leg pair (`base_asset.id`/`quote_asset.id`) ascending by `fee_bps`, source order as tiebreak; a side's ticker is display only and never a grouping key — grouping by ticker, or by an asset id with its corridor stripped, would collapse markets on different rails. Filter by leg pair, by receive-side solvability (only markets whose receive side is enabled — `max > 0` — qualify; if no market in the merged set solves that side, the direction MUST NOT be offered), and by size against the receive side's bounds. The ranking is a static proxy — direct offers price from the advertised feed, and RFQ trades use the solver's quote.
 3. Local cards: a client MUST let its user add solver cards directly (a URL to a raw card, or pasted JSON), validated against the same card schema, scoped to a network by the user. Local cards participate in the merge like any registry entry, marked as user-added in any UI. Discovery skips pinned markets whose IDs name another Arkade network.
 4. For direct pricing or an RFQ estimate, fetch the chosen market's `price_feed` and read the value at `price_feed_schema.price_path`. Apply `price_decimals` to get `P` in quote atomic units per base atomic unit. Same-asset corridor markets use `P = 1`.
 5. For a feed-only spot market, compute `wantAmount` (below), call `createOffer`, and fund the address with the TLV extension. For a market using RFQ, send the request to its `discovery_pubkey` over its `transports`. Verify the terms and locally derived contract addresses before funding. Funding accepts the quote. The RFQ protocol (`arkade-os/lightning-swap-service` `docs/rfq-protocol.md`) uses Nostr kind 24859 for directed traffic.
@@ -242,6 +242,34 @@ A solver keeps its markets current without a PR by publishing its signed card �
 2. A delivered card counts only if its event author, its `discovery_pubkey`, and the listing's key are the same key and its `name` is the listing's; it meets every rule CI applies to a card for that network and carries `markets` (a pointer delivered this way resolves nothing); its `sig` verifies; and its `created_at` is within 7200 s of the client's clock either way — four of the reference solver's 1800 s heartbeats. The bound is symmetric so a skewed wallet clock still accepts live cards, while a far-future date cannot keep a dead solver listed.
 3. A card that counts replaces that listing's markets, projected into index shape (short `id` plus `caip19_id`) and attributed to the listing's source, so source-based policy still applies. Any failure is a warning on that source and leaves the listing's own markets — none, for a pointer — in place.
 
+A card-delivery adapter authenticates each transport message, including the
+author and publication timestamp. Discovery independently validates the
+embedded signed card. The card's `transports` map describes the RFQ rendezvous.
+In v0 that rendezvous uses Nostr.
+
+### Open Nostr discovery
+
+Clients MAY opt in to querying one or more configured relays for kind `38859`
+with `#d` equal to the target network, without an author filter. The relay can
+return cards for any author. This uses the same event kind and card schema as
+listed solver updates.
+
+The client MUST verify the event kind, network `d` tag, and event signature, and
+take only the latest authenticated event per author for that network. The card
+MUST match the event author's `discovery_pubkey`, have a valid card signature,
+carry `markets`, pass the network's card rules, and be within 7200 seconds of
+the client's clock in either direction. A latest event with invalid content
+leaves the author without a market. The name is a display label. Different
+keys may use the same name.
+
+An open card MUST advertise at least one configured discovery relay. Clients
+MUST limit its RFQ rendezvous to the intersection of advertised and configured
+relays. A usable market from a followed registry or local pin takes precedence
+over open cards from that same key. Other open cards are projected and ranked
+with the existing markets under author-scoped provenance. A relay query failure
+leaves registry and pin sources available. An empty successful query is a valid
+result.
+
 ### Maker pricing
 
 For a deposit `D` in base units at price `P`:
@@ -263,7 +291,13 @@ with `safety_bps` chosen by the client (suggested default: 50). The cushion abso
 
 ## Trust model and failure modes
 
-The trust anchor is each registry repo the client follows: PR review is the listing gate, git history is the audit log, HTTPS is transport integrity. No single repo owner is a chokepoint: registries are permissionlessly forkable, clients follow several, and local cards bypass registries entirely — curation power is capped at "not appearing in one list". Consequences, accepted for v0: an index is not self-authenticating from mirrors (clients pin each registry's canonical URL), and a compromised repo or CI can serve a poisoned index — the blast radius is bounded because indexes never control funds, only which offers get created; the covenant still enforces every term, and the worst outcome of any bad entry, poisoned or just wrong, is an unfilled offer and a cancel tx. The same bound is what makes local cards safe to allow. Feed unreachable from the wallet means the pair is unpriceable; surface the error. Front-running between solvers is harmless: the maker is indifferent to who fills.
+For registry listings, the trust anchor is each registry repo the client follows: PR review is the listing gate, git history is the audit log, HTTPS is transport integrity. No single repo owner is a chokepoint: registries are permissionlessly forkable, clients follow several, and local cards bypass registries entirely — curation power is capped at "not appearing in one list". Consequences, accepted for v0: an index is not self-authenticating from mirrors (clients pin each registry's canonical URL), and a compromised repo or CI can serve a poisoned index — the blast radius is bounded because indexes never control funds, only which offers get created; the covenant still enforces every term, and the worst outcome of any bad entry, poisoned or just wrong, is an unfilled offer and a cancel tx. The same bound is what makes local cards safe to allow. Feed unreachable from the wallet means the pair is unpriceable; surface the error. Front-running between solvers is harmless: the maker is indifferent to who fills.
+
+Open Nostr cards are self-attested. Signatures prove which key published a
+card. Operator identity, supported assets, liquidity, and advertised pricing
+remain the author's claims. The configured relays determine which publishers
+the client can see. Clients still verify each RFQ and its derived contracts
+before funding and apply their outbound URL policy to advertised price feeds.
 
 ## Rationale (FAQ)
 
@@ -305,7 +339,7 @@ Three things static-registry pricing cannot provide:
 
 **Liveness.** A feed-only spot market has no live quote to check before funding. A fresh signed quote proves the solver is awake and quoting *now*, and it works structurally under this constraint — the solver publishes outbound to relays, needing no inbound reachability.
 
-This was the strongest single argument for activating v1, and corridor markets have since taken it off the table for themselves — twice over. Their quote *is* the liveness probe (a dead solver costs a timeout, not a cancel tx), and the solver card on kind 38859 is already republished outbound to relays on a heartbeat, which is structurally the mechanism proposed here. What remains unserved is the case this layer was actually designed for: **spot** markets, which are funded blind and have neither. Activating v1 is now a spot-market decision, not a general one.
+An RFQ response already checks liveness before funding for corridor markets and spot markets that use RFQ. Signed solver cards are also republished on a heartbeat as kind 38859. The proposed broadcast pricing layer would give feed-only spot markets a live quote to check before funding.
 
 **Spread.** Maker and solver observe the feed at different times, so the maker leaves `safety_bps` on the table every trade. A quote signed by the solver — "price Z, valid until T" — removes the ambiguity and lets the cushion shrink toward zero. Matters when solvers compete fees down toward ~10bps; at wide spreads it buys little.
 

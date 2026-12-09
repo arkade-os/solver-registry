@@ -3,7 +3,7 @@ import type { FetchLike } from "./feed.ts";
 import { qualifyLegacyAssetId } from "./legacyLegAssetId.ts";
 import { quoteOffer } from "./offer.ts";
 import { otherSide } from "./pricing.ts";
-import { assetIdOf, marketCorridor, marketLegKey, type Market, type Side } from "./types.ts";
+import { assetIdOf, isSameAssetMarket, marketCorridor, marketLegKey, type Market, type Side } from "./types.ts";
 
 export type SolverOrder = "manual" | "usage" | "cost";
 
@@ -29,6 +29,9 @@ export function solverId(
   card: Pick<DiscoveredMarket, "solver" | "source" | "discovery_pubkey"> & Partial<Pick<DiscoveredMarket, "sourceType">>,
   network: string,
 ): string {
+  if (card.sourceType === "transport" && card.discovery_pubkey) {
+    return JSON.stringify([network, "transport", card.discovery_pubkey]);
+  }
   return JSON.stringify([network, card.sourceType ?? "unknown", card.source, card.solver, card.discovery_pubkey ?? null]);
 }
 
@@ -111,11 +114,13 @@ export async function rankSolverMarkets<T extends SolverMarket>(
   const rankedGroups = Array.from(groups.values()).sort((a, b) => Number(allCooling(a)) - Number(allCooling(b)));
   const pending = Promise.all(rankedGroups.map(async (group) => {
     const estimates = await Promise.all(group.map(async (candidate, index) => {
-      const id = solverId(candidate.card, options.network);
+      const { card } = candidate;
+      const id = solverId(card, options.network);
       const cooling = deprioritized.has(id);
+      const estimate = !cooling && (card.sourceType !== "transport" || isSameAssetMarket(card));
       let cost: bigint | undefined;
       try {
-        const plan = cooling ? undefined : await quoteOffer(candidate.card, {
+        const plan = estimate ? await quoteOffer(card, {
           give: candidate.give,
           safetyBps: 0,
           carrierSats: options.carrierSats,
@@ -123,7 +128,7 @@ export async function rankSolverMarkets<T extends SolverMarket>(
           signal: options.signal,
           timeoutMs: options.timeoutMs,
           ...(amount.on === "give" ? { giveAmount: amount.value } : { wantAmount: amount.value }),
-        });
+        }) : undefined;
         if (plan && plan.limits.withinLimits && plan.receive.atomic > 0n && plan.deposit.atomic > 0n) {
           cost = amount.on === "give" ? -plan.receive.atomic : plan.deposit.atomic;
         }

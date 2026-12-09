@@ -23,8 +23,9 @@ const FORBIDDEN: Array<{ pattern: RegExp; why: string }> = [
 
 const ALLOWED_EXTERNAL_IMPORTS: Record<string, Set<string>> = {
   "react.ts": new Set(["react"]),
-  // Pure-JS crypto, and the root entrypoint's only runtime dependencies.
   "canonical.ts": new Set(["@noble/curves/secp256k1.js", "@noble/hashes/sha2.js", "@noble/hashes/utils.js"]),
+  // The reader is lazy. It only loads ws when the platform has no WebSocket.
+  "nostrCardReader.ts": new Set(["nostr-tools/abstract-pool", "nostr-tools/pure", "ws"]),
 };
 
 test("source files exist to check", () => {
@@ -38,8 +39,8 @@ for (const file of files) {
       assert.doesNotMatch(code, pattern, `${file} ${why}`);
     }
   });
-  test(`portability: ${file} has only dependency-free relative imports`, () => {
-    const importRe = /(?:import|export)[^"']*from\s+["']([^"']+)["']/g;
+  test(`portability: ${file} imports only allowed packages and relative modules`, () => {
+    const importRe = /(?:(?:import|export)[^"']*from\s+|import\(\s*)["']([^"']+)["']/g;
     for (const m of code.matchAll(importRe)) {
       const spec = m[1];
       if (ALLOWED_EXTERNAL_IMPORTS[file]?.has(spec)) continue;

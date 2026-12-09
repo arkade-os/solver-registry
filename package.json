@@ -24,5 +24,9 @@
     "@noble/hashes": "^2.4.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1"
+  },
+  "devDependencies": {
+    "nostr-tools": "2.24.1",
+    "ws": "8.23.1"
   }
 }

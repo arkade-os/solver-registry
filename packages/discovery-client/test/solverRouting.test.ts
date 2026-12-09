@@ -59,6 +59,17 @@ test("solverId scopes claimed keys to provenance and stays stable across term re
   assert.notEqual(solverId(card, network), solverId({ ...card, discovery_pubkey: "different" }, network));
 });
 
+test("open-card preferences follow the authenticated key across display names and transports", () => {
+  const { card } = candidate("one");
+  const open = { ...card, sourceType: "transport" as const, source: `nostr:${card.discovery_pubkey}` };
+  const id = solverId(open, network);
+  assert.equal(solverId({ ...open, solver: "renamed" }, network), id);
+  assert.equal(solverId({ ...open, source: `another:${card.discovery_pubkey}` }, network), id);
+  assert.notEqual(solverId({ ...open, discovery_pubkey: "another-key" }, network), id);
+  assert.notEqual(solverId(open, "mutinynet"), id);
+  assert.notEqual(solverId(card, network), id);
+});
+
 test("unsigned identities preserve labels and sources without delimiter collisions", () => {
   const first = { solver: "c", source: "a:b", discovery_pubkey: undefined };
   const second = { solver: "b:c", source: "a", discovery_pubkey: undefined };
@@ -261,6 +272,24 @@ test("same-asset corridor cost estimates never request an RFQ or feed", async ()
   const fetchImpl: typeof fetch = async () => { throw new Error("unexpected request"); };
   const candidates = [candidate("a", { fee_bps: 100 }), candidate("b")];
   assert.deepEqual(names(await rankSolverMarkets(candidates, { network, preferences: { mode: "cost" }, amount: { on: "give", value: 2_000n }, fetchImpl })), ["b", "a"]);
+});
+
+test("open-card cross-asset candidates stay eligible without fetching their advertised price feeds", async () => {
+  const unlisted = candidate("unlisted", makeMarket({ price_feed: "https://unlisted.example/price" }));
+  unlisted.card.sourceType = "transport";
+  const curated = candidate("curated", makeMarket({ min_quote_amount: "1", price_feed: "https://curated.example/price" }));
+  const calls: string[] = [];
+  const opts = {
+    network,
+    preferences: { mode: "cost" as const },
+    amount: { on: "give" as const, value: 2_000n },
+    fetchImpl: async (url: string) => {
+      calls.push(url);
+      return new Response('{"price":"2"}');
+    },
+  };
+  assert.deepEqual(names(await rankSolverMarkets([unlisted, curated], opts)), ["curated", "unlisted"]);
+  assert.deepEqual(calls, ["https://curated.example/price"]);
 });
 
 test("cost fetches only published feeds, containing failures and unavailable estimates", async () => {
