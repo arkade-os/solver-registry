@@ -82,6 +82,7 @@ export async function resolveTransportCards(
       const markets = projectTransportCard(card, `transport card for ${solver.name}`, listing.report.warnings);
       listing.markets = listing.markets.filter((m) => m.solver !== solver.name).concat(markets);
       listing.report.marketCount = listing.markets.length;
+      listing.report.ok ||= markets.length > 0;
       (listing.delivered ??= new Set()).add(solver.name);
     }
   }

@@ -171,7 +171,12 @@ A same-asset corridor market carries no feed — its price is identically 1 and
 that transparently (nothing is fetched), but the plan is a pre-quote estimate: the
 binding amounts come from the solver's RFQ quote, requested via the market's
 `discovery_pubkey` over its `transports` (both present on every corridor entry).
-The RFQ exchange itself is out of this package's scope.
+Use `quotesOverRfq(market)` to identify corridor markets and cross-asset spot
+markets that advertise a Nostr rendezvous. The caller handles the RFQ exchange.
+
+`marketLegAssetId(market, side, network)` resolves one leg to a canonical
+CAIP-19 ID, including legacy BTC and issuance IDs. It returns `undefined` for
+unsupported or malformed IDs.
 
 ## Amount conversion (Arkade Assets)
 
@@ -222,7 +227,61 @@ const pinnedOnly = await discover({
 });
 ```
 
+Pinned markets with a canonical ID for another network are skipped with a warning.
+For supported local markets, `assetIdOf` reads the canonical ID regardless of
+whether the market has a legacy short ID.
+
 ## Transport-delivered cards
+
+### Discovering unlisted authors over Nostr
+
+Pass the relays you want to query. This uses the default Bitcoin registry
+alongside Nostr.
+
+```ts
+import { discover, nostrCardTransport } from "@arkade-os/solver-discovery";
+
+const { markets } = await discover({
+  cardTransports: [nostrCardTransport({ relays: ["wss://nostr.arkade.sh"] })],
+});
+```
+
+Add `registries: []` for relay-only discovery. Set `network` to select another
+Arkade network.
+
+The built-in reader queries kind `SOLVER_CARD_KIND` using the selected
+network's `d` tag, verifies the event signatures, and returns the latest
+authenticated publication per key. It uses the platform WebSocket or Node's
+`ws` fallback, waits up to `timeoutMs` (5 seconds by default), and closes the
+connections it owns. Pass `pool` to share an existing Nostr pool.
+
+A custom `fetch` can replace the reader. It must authenticate the event kind,
+network tag, author, and signed `created_at`, then return the latest event per
+key as `{ pubkey, createdAt, card }`. Set `card` to `null` if the latest event's
+content cannot be parsed, so an older publication cannot stand in for it.
+Reject when the query fails. The built-in reader discovers cards over the
+configured relays. To refresh cards under their registry or pin provenance,
+pass a `resolve` callback as described below.
+
+`discover()` checks that the full card is valid on the selected network, that
+its signature verifies under the event author's key, and that the event is
+within `MAX_CARD_AGE_SECONDS` of the current time. An author self-attests its
+name and market terms. An open card, including a spot card, must advertise a
+relay that the client queried. The available RFQ relays are limited to the
+intersection of the card's signed relay list and your configured discovery
+relays. A usable registry or pinned market for the same key takes precedence.
+An open market has `sourceType: "transport"`, `source: "nostr:<pubkey>"` with the
+Nostr adapter, and `expiresAt` in Unix seconds.
+
+The `nostr` source report distinguishes an empty successful query from a failed
+query. Discovery fetches no pricing feeds.
+Applications can rank same-asset candidates by their advertised fees without a feed.
+`rankSolverMarkets` skips cross-asset estimates for open markets and keeps
+those candidates available for quoting. Applications that explicitly price
+relay-discovered markets should apply their outbound URL policy to the card's
+self-advertised feed.
+
+### Writing a card transport
 
 Pass adapters in `cardTransports` to load signed cards. An adapter has a `name`
 for source reports and can implement either or both methods. Both receive a
@@ -268,53 +327,6 @@ their transports, so a pointer-listed solver with a fresh card keeps trading.
 Past `STALE_LISTING_TRUST_FACTOR` (4) max-ages the index vouches for no one and
 its solvers stop resolving too, so a registry's removal of a solver eventually
 wins. Local pins are unaffected.
-
-### Discovering unlisted authors over Nostr
-
-Add `nostrCardTransport()` to opt in to discovery on client-configured relays.
-Omit `registries` to also use the default index, or pass `registries: []` for
-relay-only discovery.
-
-```ts
-import { discover, nostrCardTransport } from "@arkade-os/solver-discovery";
-
-const { markets, sources } = await discover({
-  network: "bitcoin",
-  registries: [],
-  cardTransports: [nostrCardTransport({ relays: ["wss://nostr.arkade.sh"] })],
-});
-```
-
-The built-in reader queries kind `SOLVER_CARD_KIND` using the selected
-network's `d` tag, verifies the event signatures, and returns the latest
-authenticated publication per key. It uses the platform WebSocket or Node's
-`ws` fallback, waits up to `timeoutMs` (5 seconds by default), and closes the
-connections it owns. Pass `pool` to share an existing Nostr pool.
-
-A custom `fetch` can replace the reader. It must authenticate the event kind,
-network tag, author, and signed `created_at`, then return the latest event per
-key as `{ pubkey, createdAt, card }`. Set `card` to `null` if the latest event's
-content cannot be parsed, so an older publication cannot stand in for it.
-Reject when the query fails. To also refresh listed cards through this adapter,
-pass a `resolve` callback with the signature above.
-
-`discover()` checks that the full card is valid on the selected network, that
-its signature verifies under the event author's key, and that the event is
-within `MAX_CARD_AGE_SECONDS` of the current time. An author self-attests its
-name and market terms. An open card, including a spot card, must advertise a
-relay that the client queried. The available RFQ relays are limited to the
-intersection of the card's signed relay list and your configured discovery
-relays. A usable registry or pinned market for the same key takes precedence.
-An open market has `sourceType: "transport"`, `source: "nostr:<pubkey>"` with the
-Nostr adapter, and `expiresAt` in Unix seconds.
-
-The `nostr` source report distinguishes an empty successful query from a failed
-query. Discovery fetches no pricing feeds.
-Applications can rank same-asset candidates by their advertised fees without a feed.
-`rankSolverMarkets` skips cross-asset estimates for open markets and keeps
-those candidates available for quoting. Applications that explicitly price
-relay-discovered markets should apply their outbound URL policy to the card's
-self-advertised feed.
 
 ## Expo / React Native
 

@@ -12,8 +12,9 @@ import {
 } from "../src/discovery.ts";
 import { nostrCardTransport, type CardTransport } from "../src/index.ts";
 import { quoteOffer } from "../src/offer.ts";
+import { quotesOverRfq } from "../src/index.ts";
 import { registryIndexUrl } from "../src/registries.ts";
-import { NETWORKS, type IndexSolver } from "../src/types.ts";
+import { isRfqMarket, NETWORKS, type IndexSolver } from "../src/types.ts";
 import type { FetchLike } from "../src/feed.ts";
 import { BTC, KEYS, makeCorridorMarket, makeMarket, makeOneSidedMarket, mockFetch, signed, USDT_ID as USDT } from "./helpers.ts";
 
@@ -171,7 +172,7 @@ test("discover: skips a local card scoped to another network", async () => {
   assert.match(res.warnings.join("\n"), /targets signet/);
 });
 
-test("discover: local cards inherit the default bitcoin network", async () => {
+test("discover: projects a pinned canonical card on the default bitcoin network", async () => {
   const res = await discover({
     registries: [],
     localCards: [{ card: daveCard() }],
@@ -179,7 +180,59 @@ test("discover: local cards inherit the default bitcoin network", async () => {
     now: NOW,
   });
   assert.equal(res.markets.length, 1);
-  assert.equal(res.markets[0].solver, "dave");
+  const [market] = res.markets;
+  assert.equal(market.solver, "dave");
+  assert.deepEqual(market.base_asset, { ...BTC, id: "btc", caip19_id: BTC.id });
+  assert.equal(market.quote_asset.id, "a".repeat(68));
+  assert.equal(market.quote_asset.caip19_id, USDT);
+  assert.equal(market.pair, "BTC/USDT");
+});
+
+test("discover: filters pinned local markets by the network in their asset ids", async () => {
+  const otherNetwork = makeMarket({ base_asset: { ...BTC, id: "arkade:mutinynet/slip44:1" } });
+  const [bitcoinMarket] = daveCard().markets;
+  const res = await discover({
+    registries: [],
+    localCards: [
+      { card: { version: 0, name: "wrong", markets: [otherNetwork] } },
+      { card: { version: 0, name: "mixed", markets: [otherNetwork, bitcoinMarket] } },
+    ],
+    network: "bitcoin",
+    now: NOW,
+  });
+
+  assert.deepEqual(res.markets.map((m) => m.source), ["local:mixed"]);
+  assert.deepEqual(res.sources.map(({ ok, marketCount }) => [ok, marketCount]), [[false, 0], [true, 1]]);
+  assert.equal(res.warnings.length, 2);
+  assert.match(res.warnings[0], /^local:wrong: .*names network "mutinynet", expected "bitcoin" for this pin/);
+  assert.match(res.warnings[1], /^local:mixed: .*names network "mutinynet"/);
+});
+
+test("discover: keeps a pinned EVM market in its canonical form", async () => {
+  const usdc = { id: `eip155:1/erc20:0x${"b".repeat(40)}`, name: "USD Coin", ticker: "USDC", decimals: 6 };
+  const card = { ...liveCard("dave", 10), version: 1, markets: [makeMarket({ quote_asset: usdc })] };
+  const res = await discover({ registries: [], localCards: [{ card }], now: NOW });
+
+  assert.deepEqual(res.warnings, []);
+  assert.equal(res.sources[0].marketCount, 1);
+  const [market] = res.markets;
+  assert.deepEqual(market.base_asset, BTC);
+  assert.deepEqual(market.quote_asset, usdc);
+  assert.equal(market.discovery_pubkey, card.discovery_pubkey);
+  assert.deepEqual(market.transports, card.transports);
+});
+
+test("quotesOverRfq: uses a rendezvous for cross-asset Arkade markets", () => {
+  const spot = makeMarket();
+  const rendezvous = { discovery_pubkey: "d".repeat(64), transports: { nostr: { relays: ["wss://relay.example.com"] } } };
+  const quoted = { ...spot, ...rendezvous };
+  assert.equal(isRfqMarket(quoted), false);
+  assert.equal(quotesOverRfq(quoted), true);
+  assert.equal(quotesOverRfq(spot), false);
+  assert.equal(quotesOverRfq({ ...quoted, discovery_pubkey: "" }), false);
+  assert.equal(quotesOverRfq({ ...quoted, transports: { nostr: { relays: [] } } }), false);
+  assert.equal(quotesOverRfq({ ...quoted, quote_asset: BTC }), false);
+  assert.equal(quotesOverRfq(makeCorridorMarket("lightning")), true);
 });
 
 test("selectMarkets / bestMarket: filter by id pair and size, keep ranking", async () => {
@@ -442,6 +495,18 @@ test("transport cards: a pinned card with a nostr transport is an identity, and 
   });
   assert.deepEqual(calls[0].solvers, [listed("dave", EVE.pk)]);
   assert.deepEqual(marketsOf(res), [["dave", 10, "keyless", "local"], ["dave", 12, "local:dave", "local"]]);
+});
+
+test("transport cards: a valid delivered market can recover a pin scoped to the current network", async () => {
+  const wrongMarket = makeMarket({ base_asset: { ...BTC, id: "arkade:mutinynet/slip44:1" } });
+  const card = { ...liveCard("dave", 40, EVE.pk), markets: [wrongMarket] };
+  const { fetcher, calls } = stub([delivered(signed(liveCard("dave", 12, EVE.pk), EVE.sk), EVE.pk)]);
+  const res = await discover({ registries: [], localCards: [{ card }], now: NOW, transportCards: fetcher });
+
+  assert.deepEqual(calls[0].solvers, [listed("dave", EVE.pk)]);
+  assert.deepEqual(marketsOf(res), [["dave", 12, "local:dave", "local"]]);
+  assert.equal(res.sources[0].ok, true);
+  assert.match(res.warnings.join("\n"), /names network "mutinynet"/);
 });
 
 const DISCOVERY_RELAY = "wss://relay.example.com/";
