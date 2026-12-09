@@ -19,7 +19,7 @@ import {
   type NetworkIndex,
   type Side,
 } from "./types.ts";
-import { cardErrors, validateCard, validateIndex } from "./validate.ts";
+import { cardErrors, marketNetworkErrors, validateCard, validateIndex } from "./validate.ts";
 import { verifyCardSig } from "./canonical.ts";
 import { indexMarketFromCard } from "./project.ts";
 import { sideLimits } from "./pricing.ts";
@@ -252,6 +252,7 @@ async function resolveTransportCards(
       }
       listing.markets = listing.markets.filter((m) => m.solver !== solver.name).concat(markets);
       listing.report.marketCount = listing.markets.length;
+      listing.report.ok ||= markets.length > 0;
       (listing.delivered ??= new Set()).add(solver.name);
     }
   }
@@ -274,10 +275,10 @@ function holdOutStaleSnapshots(listing: Listing): void {
 
 /**
  * Discover markets across the followed registries plus any pinned local cards.
- * Registry failures are isolated; local cards are schema-validated and those
- * that fail (or target another network) are skipped with a warning. The result
- * is deduped (byte-identical entries collapsed) and ranked per corridor-qualified leg pair by
- * `fee_bps`, with source order as the tiebreak.
+ * Registry failures are isolated. Invalid pins and local markets targeting a
+ * different network are skipped with a warning. The result is deduped
+ * (byte-identical entries collapsed) and ranked per corridor-qualified leg
+ * pair by `fee_bps`, with source order as the tiebreak.
  */
 export async function discover(opts: DiscoverOptions): Promise<DiscoverResult> {
   const network = opts.network ?? DEFAULT_NETWORK;
@@ -322,17 +323,37 @@ export async function discover(opts: DiscoverOptions): Promise<DiscoverResult> {
       listings.push({ report: { source, sourceType: "local", ok: false, marketCount: 0, error, warnings: [] }, markets: [], solvers: [] });
       continue;
     }
-    const markets = (card.markets ?? []).map((m) => {
-      const entry: IndexMarket = { ...m, solver: card.name };
-      if (card.discovery_pubkey) entry.discovery_pubkey = card.discovery_pubkey;
-      if (card.transports) entry.transports = card.transports;
-      return entry;
-    });
+    const markets: IndexMarket[] = [];
+    const warnings: string[] = [];
+    for (const market of card.markets ?? []) {
+      const errors = marketNetworkErrors(market, localNetwork);
+      if (errors.length > 0) {
+        warnings.push(...errors);
+        continue;
+      }
+      const projected = indexMarketFromCard(card, market);
+      if (projected.ok) {
+        markets.push(projected.market);
+      } else {
+        // Pinned cards can expose canonical-only markets, including EVM markets.
+        const entry: IndexMarket = { ...market, solver: card.name };
+        if (card.discovery_pubkey) entry.discovery_pubkey = card.discovery_pubkey;
+        if (card.transports) entry.transports = card.transports;
+        markets.push(entry);
+      }
+    }
     const solvers: IndexSolver[] =
       card.discovery_pubkey && card.transports?.nostr
         ? [{ name: card.name, discovery_pubkey: card.discovery_pubkey, transports: card.transports }]
         : [];
-    listings.push({ report: { source, sourceType: "local", ok: true, marketCount: markets.length, warnings: [] }, markets, solvers });
+    const report: SourceReport = {
+      source,
+      sourceType: "local",
+      ok: markets.length > 0 || warnings.length === 0,
+      marketCount: markets.length,
+      warnings,
+    };
+    listings.push({ report, markets, solvers });
   }
 
   if (opts.transportCards) await resolveTransportCards(listings, opts.transportCards, network, now);

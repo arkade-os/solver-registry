@@ -6,7 +6,8 @@
 // mirror `schema/card.schema.json` / `schema/index.schema.json` and the extra
 // cross-field rules the reducer enforces, with no `eval` and no dependencies.
 
-import type { AssetInfo, Card, NetworkIndex } from "./types.ts";
+import { LEGACY_ASSET_ID, qualifyLegacyAssetId } from "./legacyLegAssetId.ts";
+import type { AssetInfo, Card, MarketLike, Network, NetworkIndex, Side } from "./types.ts";
 import {
   AMOUNT_PATTERN,
   ARKADE_NETWORK_CORRIDORS,
@@ -121,7 +122,19 @@ export const ASSET_ID_FORMS = [
 
 const ASSET_ID = new RegExp(`^(${ASSET_ID_FORMS.map((f) => f.pattern).join("|")})$`);
 
-export const LEGACY_ASSET_ID = /^(btc|[0-9a-f]{68})$/;
+export { LEGACY_ASSET_ID };
+
+/** Resolve a leg to a validator-accepted CAIP-19 id, qualifying legacy ids on the given network. */
+export function marketLegAssetId(
+  market: MarketLike,
+  side: Side,
+  network: Network,
+): string | undefined {
+  const id = assetIdOf(side === "base" ? market.base_asset : market.quote_asset);
+  if (id !== undefined && ASSET_ID.test(id)) return id;
+  const qualified = qualifyLegacyAssetId(id, marketCorridor(market, side), network);
+  return qualified !== undefined && ASSET_ID.test(qualified) ? qualified : undefined;
+}
 
 // "a, b, c, or d" — the last form takes the "or", which is why this is not a
 // plain join.
@@ -494,7 +507,7 @@ function checkMarket(errors: string[], path: string, v: unknown, strict: boolean
     checkPriceFeedSchema(errors, `${path}/price_feed_schema`, v.price_feed_schema, strict);
   }
   if (v.price_decimals !== undefined) {
-    checkIntRange(errors, `${path}/price_decimals`, v.price_decimals, 0, 18);
+    checkIntRange(errors, `${path}/price_decimals`, v.price_decimals, -18, 18);
   }
   checkIntRange(errors, `${path}/fee_bps`, v.fee_bps, 0, 10000);
   // Optional — absent means none. Same canonical form as the size bounds, so a

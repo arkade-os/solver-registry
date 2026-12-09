@@ -53,6 +53,25 @@ test("deriveAtomicPrice: price_decimals scales the raw feed value", () => {
   });
 });
 
+test("deriveAtomicPrice: a negative price_decimals scales the feed up exactly", () => {
+  assert.deepEqual(deriveAtomicPrice("0.00000922", { price_decimals: -6 }), {
+    num: 461n,
+    den: 50n,
+  });
+  assert.deepEqual(deriveAtomicPrice("1.5e-18", { price_decimals: -18 }), {
+    num: 3n,
+    den: 2n,
+  });
+});
+
+test("deriveAtomicPrice: rejects exponents below the supported range", () => {
+  assert.throws(
+    () => deriveAtomicPrice("1", { price_decimals: -19 }),
+    /price_decimals must be at least -18/,
+  );
+  assert.throws(() => deriveAtomicPrice("1", { price_decimals: -1.5 }), /non-negative integer/);
+});
+
 test("deriveAtomicPrice: rejects a zero/negative price", () => {
   assert.throws(() => deriveAtomicPrice("0", { price_decimals: 0 }), /must be positive/);
   assert.throws(() => deriveAtomicPrice("-1", { price_decimals: 0 }), /must be positive/);

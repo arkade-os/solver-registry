@@ -172,7 +172,12 @@ A same-asset corridor market carries no feed — its price is identically 1 and
 that transparently (nothing is fetched), but the plan is a pre-quote estimate: the
 binding amounts come from the solver's RFQ quote, requested via the market's
 `discovery_pubkey` over its `transports` (both present on every corridor entry).
-The RFQ exchange itself is out of this package's scope.
+Use `quotesOverRfq(market)` to identify corridor markets and cross-asset spot
+markets that advertise a Nostr rendezvous. The caller handles the RFQ exchange.
+
+`marketLegAssetId(market, side, network)` resolves one leg to a canonical
+CAIP-19 ID, including legacy BTC and issuance IDs. It returns `undefined` for
+unsupported or malformed IDs.
 
 ## Amount conversion (Arkade Assets)
 
@@ -222,6 +227,10 @@ const pinnedOnly = await discover({
   localCards: [{ card: pastedCardJson }],
 });
 ```
+
+Pinned markets with a canonical ID for another network are skipped with a warning.
+For supported local markets, `assetIdOf` reads the canonical ID regardless of
+whether the market has a legacy short ID.
 
 ## Transport-delivered cards
 

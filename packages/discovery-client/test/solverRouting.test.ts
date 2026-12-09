@@ -102,6 +102,20 @@ test("direction identities include network, ordered canonical assets, and legacy
   assert.equal(solverDirectionKey(card, "base", network), solverDirectionKey({ ...card, base_asset: card.quote_asset, quote_asset: card.base_asset }, "quote", network));
 });
 
+test("direction identities preserve compatibility keys outside the registry's asset and network forms", () => {
+  const market = makeCorridorMarket("lightning");
+  const card = {
+    ...market,
+    base_asset: { ...market.base_asset, id: "btc" },
+    quote_asset: { ...market.quote_asset, id: "custom/asset" },
+  };
+  assert.deepEqual(JSON.parse(solverDirectionKey(card, "base", "testnet")), [
+    "testnet",
+    "arkade:testnet/slip44:1",
+    "custom/asset",
+  ]);
+});
+
 test("manual priority ignores unknown and duplicate IDs, preserving discovery ties and inputs", () => {
   const candidates = Object.freeze([candidate("a"), candidate("b"), candidate("c"), candidate("b")]);
   const before = structuredClone(candidates);
