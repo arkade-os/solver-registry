@@ -326,7 +326,7 @@ export async function discover(opts: DiscoverOptions): Promise<DiscoverResult> {
     const markets: IndexMarket[] = [];
     const warnings: string[] = [];
     for (const market of card.markets ?? []) {
-      const errors = marketNetworkErrors(market, localNetwork);
+      const errors = marketNetworkErrors(market, localNetwork, "local");
       if (errors.length > 0) {
         warnings.push(...errors);
         continue;

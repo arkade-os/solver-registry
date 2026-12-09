@@ -408,8 +408,7 @@ export function marketCorridorErrors(market: {
 
 /**
  * Whether a market's `arkade`/`bolt11`/`bitcoin`-corridor sides name the card's
- * own network, shared with the reducer (which is the only place that knows a
- * card's network — it lives in the directory, not the card). Bundling the
+ * expected network from its registry directory or local pin. Bundling the
  * corridor into the asset id introduced a redundancy the pre-bundling schema
  * didn't have: the id's chain reference for these three corridors is itself
  * an Arkade network, so it can now simply disagree with the path a solver
@@ -419,6 +418,7 @@ export function marketCorridorErrors(market: {
 export function marketNetworkErrors(
   market: { base_asset?: unknown; quote_asset?: unknown },
   network: string,
+  scope: "directory" | "local" = "directory",
 ): string[] {
   const errors: string[] = [];
   for (const side of ["base", "quote"] as const) {
@@ -428,7 +428,9 @@ export function marketNetworkErrors(
     const reference = chainReferenceOf(assetIdOf(asset));
     if (reference !== undefined && reference !== network) {
       errors.push(
-        `${side}_asset/id names network "${reference}" but this card lives under the "${network}" directory`,
+        scope === "local"
+          ? `${side}_asset/id names network "${reference}", expected "${network}" for this pin`
+          : `${side}_asset/id names network "${reference}" but this card lives under the "${network}" directory`,
       );
     }
   }

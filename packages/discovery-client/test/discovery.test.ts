@@ -203,7 +203,7 @@ test("discover: filters pinned local markets by the network in their asset ids",
   assert.deepEqual(res.markets.map((m) => m.source), ["local:mixed"]);
   assert.deepEqual(res.sources.map(({ ok, marketCount }) => [ok, marketCount]), [[false, 0], [true, 1]]);
   assert.equal(res.warnings.length, 2);
-  assert.match(res.warnings[0], /^local:wrong: .*names network "mutinynet"/);
+  assert.match(res.warnings[0], /^local:wrong: .*names network "mutinynet", expected "bitcoin" for this pin/);
   assert.match(res.warnings[1], /^local:mixed: .*names network "mutinynet"/);
 });
 
