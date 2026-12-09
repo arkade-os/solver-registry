@@ -40,6 +40,27 @@ test("golden: valid fixtures reduce to the checked-in golden index per network",
   }
 });
 
+test("a card with negative price_decimals reduces to a valid index", () => {
+  const result = reduceNetwork(fixture("valid", "negative-price-decimals"), "bitcoin", FIXED_META);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const index = result.index!;
+  assert.equal(index.markets[0]?.price_decimals, -2);
+  const clientResult = validateIndex(index, "bitcoin");
+  assert.equal(clientResult.ok, true, clientResult.errors.join("; "));
+
+  const ajv = new Ajv({ allErrors: true, strict: true });
+  addFormats(ajv);
+  const schema = JSON.parse(readFileSync(join(here, "..", "schema", "index.schema.json"), "utf8"));
+  const validate = ajv.compile(schema);
+  assert.equal(validate(index), true, JSON.stringify(validate.errors));
+
+  index.markets[0]!.price_decimals = -19;
+  assert.equal(validate(index), false);
+  assert.ok(validate.errors?.some(
+    ({ keyword, instancePath }) => keyword === "minimum" && instancePath === "/markets/0/price_decimals",
+  ));
+});
+
 test("determinism: same inputs produce byte-identical output across runs", () => {
   const first = reduceAll(fixture("valid", "solvers"), FIXED_META);
   const second = reduceAll(fixture("valid", "solvers"), FIXED_META);
@@ -145,6 +166,7 @@ const REJECTION_CASES: Array<{ case: string; expect: string }> = [
   { case: "rfq-sig-missing", expect: "sig is required when any market has a non-arkade corridor" },
   { case: "bad-price-feed", expect: "must match pattern" },
   { case: "bad-price-decimals", expect: "must be <=" },
+  { case: "bad-negative-price-decimals", expect: "must be >= -18" },
   { case: "bad-fee-bps", expect: "must be <=" },
   { case: "min-gt-max", expect: "min_base_amount" },
   { case: "quote-min-gt-max", expect: "min_quote_amount" },

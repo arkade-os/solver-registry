@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ASSET_ID_FORMS, cardErrors, validateCard, validateIndex } from "../src/validate.ts";
-import { isRfqMarket, isSameAssetMarket, marketCorridor, marketPairKey } from "../src/types.ts";
+import { ASSET_ID_FORMS, cardErrors, marketLegAssetId, validateCard, validateIndex } from "../src/validate.ts";
+import { NETWORKS, isRfqMarket, isSameAssetMarket, marketCorridor, marketPairKey } from "../src/types.ts";
 import { makeCorridorMarket, makeMarket, makeOneSidedMarket } from "./helpers.ts";
 
 function validCard(): any {
@@ -19,10 +19,67 @@ function validIndex(): any {
   };
 }
 
+test("marketLegAssetId: upgrades both legacy legs on their own corridors", () => {
+  const issuanceId = "a".repeat(68);
+  const cases = [[undefined, "arkade"], ["lightning", "bolt11"], ["onchain", "bitcoin"]] as const;
+  for (const network of NETWORKS) {
+    for (const [index, [legacy, corridor]] of cases.entries()) {
+      const [quoteLegacy, quoteCorridor] = cases[(index + 1) % cases.length]!;
+      const market = {
+        base_asset: { id: issuanceId },
+        base_corridor: legacy,
+        quote_asset: { id: "btc" },
+        quote_corridor: quoteLegacy,
+      };
+      assert.equal(marketLegAssetId(market, "base", network), `${corridor}:${network}/asset:${issuanceId}`);
+      assert.equal(
+        marketLegAssetId(market, "quote", network),
+        `${quoteCorridor}:${network}/slip44:${network === "bitcoin" ? 0 : 1}`,
+      );
+    }
+  }
+});
+
+test("marketLegAssetId: preserves valid canonical ids and prefers caip19_id to a short id", () => {
+  const erc20 = `eip155:1/erc20:0x${"b".repeat(40)}`;
+  const market = {
+    base_asset: { id: erc20 },
+    quote_asset: { id: "btc", caip19_id: "bolt11:regtest/slip44:1" },
+  };
+  assert.equal(marketLegAssetId(market, "base", "bitcoin"), erc20);
+  assert.equal(marketLegAssetId(market, "quote", "bitcoin"), "bolt11:regtest/slip44:1");
+});
+
+test("marketLegAssetId: rejects malformed or missing ids", () => {
+  for (const id of ["arkade:regtest/slip44:0", "arkade:nope/slip44:1", "not/an-id", "usdt", ""]) {
+    assert.equal(marketLegAssetId({ base_asset: { id } }, "base", "regtest"), undefined, id);
+  }
+  assert.equal(
+    marketLegAssetId({ base_asset: { id: "btc", caip19_id: "invalid" } }, "base", "regtest"),
+    undefined,
+  );
+  assert.equal(marketLegAssetId({}, "quote", "regtest"), undefined);
+});
+
 test("validateCard: accepts a well-formed card", () => {
   const r = validateCard(validCard());
   assert.equal(r.ok, true, JSON.stringify(r.errors));
   assert.ok(r.value);
+});
+
+test("price_decimals admits negative exponents down to -18 in cards and indexes", () => {
+  for (const priceDecimals of [-1, -18, -19]) {
+    const card = validCard();
+    const index = validIndex();
+    card.markets[0].price_decimals = priceDecimals;
+    index.markets[0].price_decimals = priceDecimals;
+    for (const result of [validateCard(card), validateIndex(index)]) {
+      assert.equal(result.ok, priceDecimals >= -18, result.errors.join("; "));
+      if (priceDecimals < -18) {
+        assert.match(result.errors.join("\n"), /price_decimals must be an integer in -18\.\.18/);
+      }
+    }
+  }
 });
 
 test("validateCard: accepts a legacy v0 corridor card during the compatibility window", () => {

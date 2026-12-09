@@ -295,7 +295,7 @@ export interface NetworkIndex {
 // malformed id reads as "undefined" in keys and defaults its corridor to
 // arkade, rather than throwing.
 
-type MarketLike = {
+export type MarketLike = {
   base_asset?: unknown;
   quote_asset?: unknown;
   base_corridor?: unknown;
@@ -426,6 +426,21 @@ export function isSameAssetMarket(market: MarketLike): boolean {
   if (base !== underlyingAssetOf(quoteId)) return false;
   const reference = chainReferenceOf(baseId);
   return reference !== undefined && reference === chainReferenceOf(quoteId);
+}
+
+/** Corridor markets and cross-asset spot markets with an advertised Nostr rendezvous use RFQ. */
+export function quotesOverRfq(
+  market: MarketLike & Pick<IndexMarket, "discovery_pubkey" | "transports">,
+): boolean {
+  if (isRfqMarket(market)) return true;
+  if (isSameAssetMarket(market)) return false;
+  const relays = market.transports?.nostr?.relays;
+  return (
+    typeof market.discovery_pubkey === "string" &&
+    market.discovery_pubkey.length > 0 &&
+    Array.isArray(relays) &&
+    relays.length > 0
+  );
 }
 
 /**

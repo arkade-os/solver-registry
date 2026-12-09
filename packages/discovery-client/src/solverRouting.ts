@@ -1,5 +1,6 @@
 import type { DiscoveredMarket } from "./discovery.ts";
 import type { FetchLike } from "./feed.ts";
+import { qualifyLegacyAssetId } from "./legacyLegAssetId.ts";
 import { quoteOffer } from "./offer.ts";
 import { otherSide } from "./pricing.ts";
 import { assetIdOf, marketCorridor, marketLegKey, type Market, type Side } from "./types.ts";
@@ -35,11 +36,7 @@ export function solverId(
 function directionLeg(card: Market, side: Side, network: string): string {
   const id = assetIdOf(side === "base" ? card.base_asset : card.quote_asset);
   if (id?.includes("/")) return id;
-  const rail = marketCorridor(card, side);
-  if (id === "btc") return `${rail}:${network}/slip44:${network === "bitcoin" ? 0 : 1}`;
-  if (id && /^[0-9a-f]{68}$/.test(id)) return `${rail}:${network}/asset:${id}`;
-  // legacy fallback: leg ids that are neither canonical nor a recognized btc/asset form
-  return marketLegKey(card, side);
+  return qualifyLegacyAssetId(id, marketCorridor(card, side), network) ?? marketLegKey(card, side);
 }
 
 /** Identify a network and ordered give/take asset rails, including canonicalized legacy legs. */

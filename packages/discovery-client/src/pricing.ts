@@ -88,16 +88,21 @@ export function parseDecimal(value: string | number): Rational {
  * `decimals` plays no role here — `price_decimals` already encodes the
  * solver's intended scaling.
  *
- * Throws if the resulting price is not strictly positive (a zero/negative feed
- * value cannot price a trade).
+ * Supports negative exponents down to -18. Throws if the resulting price is
+ * not strictly positive (a zero/negative feed value cannot price a trade).
  */
 export function deriveAtomicPrice(
   feedValue: string | number,
   opts: { price_decimals: number },
 ): Rational {
   const f = parseDecimal(feedValue);
-  // value / 10^price_decimals
-  const price: Rational = normalize({ num: f.num, den: f.den * pow10(opts.price_decimals) });
+  const exponent = opts.price_decimals;
+  const scaleUp = Number.isInteger(exponent) && exponent < 0;
+  if (scaleUp && exponent < -18) throw new RangeError("price_decimals must be at least -18");
+  const scale = pow10(scaleUp ? -exponent : exponent);
+  const price = normalize(
+    scaleUp ? { num: f.num * scale, den: f.den } : { num: f.num, den: f.den * scale },
+  );
   if (price.num <= 0n) throw new Error("price feed value must be positive");
   return price;
 }
