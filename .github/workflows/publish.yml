@@ -1,8 +1,6 @@
 name: Publish
 
-# Republish when anything that shapes the published artifacts changes: the
-# cards, the reducer (and the client sources it imports), the schemas, or the
-# landing page.
+# Republish when cards, schemas, reducer code, dependency pins, or the landing page change.
 on:
   push:
     branches:
@@ -13,7 +11,6 @@ on:
       - package.json
       - pnpm-lock.yaml
       - scripts/**
-      - packages/discovery-client/src/**
       - index.html
       - .github/workflows/publish.yml
   schedule:

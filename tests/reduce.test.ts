@@ -8,16 +8,18 @@ import Ajv from "ajv";
 import addFormats from "ajv-formats";
 import {
   AMOUNT_PATTERN,
+  ASSET_ID_FORMS,
   ASSET_KEYS,
   CORRIDORS,
+  LEGACY_ASSET_ID,
   MAX_ASSET_DECIMALS,
   MAX_RELAYS,
   legacyAssetId,
   legacyMarketCorridor,
   marketPairKey,
-} from "../packages/discovery-client/src/types.ts";
-import { ASSET_ID_FORMS, LEGACY_ASSET_ID, validateIndex } from "../packages/discovery-client/src/validate.ts";
-import { selectMarkets } from "../packages/discovery-client/src/discovery.ts";
+  selectMarkets,
+  validateIndex,
+} from "@arkade-os/solver-discovery";
 import { validateIndex as validateIndexV023 } from "./compat/v023-validate.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -76,9 +78,7 @@ test("sort order: within a pair, ascending fee_bps, ties broken by solver name",
   assert.deepEqual(solvers, ["alice", "carol", "bob", "corridor-solver"]);
 });
 
-// The signed-solver fixture is signed with the BIP340 test-vector #1 secret key
-// (b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfef); re-sign
-// with scripts/canonical.ts signCard() whenever the fixture's content changes.
+// The signed-solver fixture uses the BIP340 test-vector #1 key.
 test("signed card: valid signature verifies; discovery_pubkey and transports propagate to the index", () => {
   const result = reduceNetwork(fixture("valid", "solvers"), "signet", FIXED_META);
   assert.equal(result.ok, true, JSON.stringify(result.errors));
@@ -88,9 +88,7 @@ test("signed card: valid signature verifies; discovery_pubkey and transports pro
   assert.deepEqual(entry!.transports, { nostr: { relays: ["wss://relay.example.com", "wss://relay2.example.com"] } });
 });
 
-// corridor-solver is signed with the same BIP340 test-vector #1 secret key as
-// signed-solver above; re-sign with scripts/canonical.ts signCard() whenever
-// the fixture's content changes.
+// The corridor-solver fixture uses the same BIP340 test-vector #1 key.
 test("a corridor card carrying no emulator_pubkey reduces cleanly", () => {
   const result = reduceNetwork(fixture("valid", "solvers"), "bitcoin", FIXED_META);
   assert.equal(result.ok, true, JSON.stringify(result.errors));

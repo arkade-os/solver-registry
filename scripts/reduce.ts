@@ -7,22 +7,19 @@ import { join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
-import cardSchema from "../schema/card.schema.json" with { type: "json" };
-import { verifyCardSig } from "../packages/discovery-client/src/canonical.ts";
-import { cardErrors } from "../packages/discovery-client/src/validate.ts";
-import { indexMarketFromCard } from "../packages/discovery-client/src/project.ts";
-// The wire types live with the portable client; the reducer imports them so a
-// schema change is a one-place edit. (The client never imports from scripts/ —
-// this direction keeps it portable.)
 import {
   NETWORKS,
+  cardErrors,
+  indexMarketFromCard,
   marketPairKey,
+  verifyCardSig,
   type Card,
   type IndexMarket,
   type IndexSolver,
   type Network,
   type NetworkIndex,
-} from "../packages/discovery-client/src/types.ts";
+} from "@arkade-os/solver-discovery";
+import cardSchema from "../schema/card.schema.json" with { type: "json" };
 
 export { NETWORKS };
 
