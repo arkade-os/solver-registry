@@ -1,0 +1,41 @@
+{
+  "version": 0,
+  "name": "beta-depix-solver",
+  "discovery_pubkey": "0accf5136b6e445a34d6c5f36b6f37cd5930f7465a5f78c287258ed8b1fe9a81",
+  "transports": {
+    "nostr": {
+      "relays": [
+        "wss://nostr.arkade.sh"
+      ]
+    }
+  },
+  "markets": [
+    {
+      "base_asset": {
+        "id": "arkade:bitcoin/slip44:0",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "quote_asset": {
+        "id": "arkade:bitcoin/asset:0abcbc23c60028511880807dfe42aa16de88bd56df210a0b9135262d5d3959510000",
+        "name": "Decentralized PIX",
+        "ticker": "DePix",
+        "decimals": 8
+      },
+      "fee_bps": 5,
+      "price_feed": "https://api.coinbase.com/v2/prices/BTC-BRL/spot",
+      "price_feed_schema": {
+        "type": "json",
+        "price_path": "/data/amount"
+      },
+      "price_decimals": 0,
+      "min_base_amount": "500",
+      "max_base_amount": "100000000",
+      "min_quote_amount": "100000000",
+      "max_quote_amount": "100000000000",
+      "charges_delivered_carrier": true
+    }
+  ],
+  "sig": "f9127c31e2f58ce3d1e0bf90848ca324fff4e663c4ed4e91dd4ed9cc98925f5917ec592fac4151d36e9bc26ad76b08b819e5450bdf69f9487379049850bc3357"
+}
