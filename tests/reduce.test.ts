@@ -78,7 +78,8 @@ test("sort order: within a pair, ascending fee_bps, ties broken by solver name",
   assert.deepEqual(solvers, ["alice", "carol", "bob", "corridor-solver"]);
 });
 
-// The signed-solver fixture uses the BIP340 test-vector #1 key.
+// The signed-solver fixture uses the BIP340 test-vector #1 key. Re-sign an edited fixture with
+// schnorr.sign(cardDigest(card), key); cardDigest is in ts-sdk packages/solver-discovery/src/canonical.ts.
 test("signed card: valid signature verifies; discovery_pubkey and transports propagate to the index", () => {
   const result = reduceNetwork(fixture("valid", "solvers"), "signet", FIXED_META);
   assert.equal(result.ok, true, JSON.stringify(result.errors));

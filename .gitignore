@@ -1,7 +1,7 @@
 .vscode
 node_modules/
 dist/
-/mainnet.json
+/bitcoin.json
 /signet.json
 /mutinynet.json
 /regtest.json

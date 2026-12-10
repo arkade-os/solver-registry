@@ -1,7 +1,19 @@
 name: Publish
 
-# Republish when cards, schemas, reducer code, dependency pins, or the landing page change.
+# Validate PRs. Republish when cards, schemas, reducer code, dependency pins, or the landing page change.
 on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - solvers/**
+      - schema/**
+      - package.json
+      - pnpm-lock.yaml
+      - scripts/**
+      - tests/**
+      - index.html
+      - .github/workflows/publish.yml
   push:
     branches:
       - master
@@ -19,12 +31,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
   validate:
@@ -52,7 +58,15 @@ jobs:
 
   deploy:
     needs: validate
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
