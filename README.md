@@ -45,11 +45,7 @@ configured relay without an author filter. Publish and refresh the card on a
 relay that the card itself advertises and that clients query. No registry PR
 is needed for relay discovery.
 
-Relay discovery is opt-in through `cardTransports`. `nostrCardTransport({ relays })`
-includes an authenticated event reader. Keep the default registry
-for mixed discovery or pass `registries: []` for relay-only discovery. The event
-and card signatures attest to the publishing key's claims. A usable market
-from a registry or pinned card takes precedence for that key. See the
+Clients opt in to relay discovery. See the
 [client examples](https://github.com/arkade-os/ts-sdk/tree/master/packages/solver-discovery#discovering-unlisted-authors-over-nostr).
 
 ## Add a solver to this registry
@@ -93,39 +89,13 @@ registry you follow, merge, filter by pair, price from the market's
 `solvers` array lists every solver with a `discovery_pubkey` (pointers
 included), whose signed cards a client may fetch from their transports.
 
-Those URLs are also exported as `REGISTRY_INDEX_URLS` (and
-`registryIndexUrl(network)`) from `@arkade-os/solver-discovery`, typed against
-its `Network` union, so consumers stop hand-copying them. They are the
-default source: `discover()` with no `registries` follows the published index
-for the `network` the caller passes, so the URLs (or the mechanism) can change
-in a library release without any client-side table. The default is a policy a
-caller can still own — `registries: []` follows none, so a private deployment
-can refuse the public list, and a non-empty `registries` list overrides the
-default rather than merging with it. Absent and empty therefore stay
-meaningfully different, and opting out is deliberate.
-
-### Client library
-
-[![npm](https://img.shields.io/npm/v/%40arkade-os%2Fsolver-discovery)](https://www.npmjs.com/package/@arkade-os/solver-discovery)
-
-[`@arkade-os/solver-discovery`](https://www.npmjs.com/package/@arkade-os/solver-discovery)
-is the maker-flow client package. It provides:
-
-- `discover`, `listMarkets`, and `bestMarket` for market discovery and
-  selection across registry listings, pinned cards, and card transports.
-- `quoteOffer` / `planOffer` for exact `wantAmount` planning from solver feeds.
-- `@arkade-os/solver-discovery/react` with `useOfferQuote` for linked
-  base/quote inputs in React apps.
-
-See the [SDK package README](https://github.com/arkade-os/ts-sdk/tree/master/packages/solver-discovery) for install, API, and release instructions.
+The [`@arkade-os/solver-discovery`](https://github.com/arkade-os/ts-sdk/tree/master/packages/solver-discovery)
+client exports these URLs as `REGISTRY_INDEX_URLS` and follows them by default.
 
 ## Repo layout
 
 ```
-solvers/bitcoin/    one card per solver, PR-managed
-solvers/signet/
-solvers/mutinynet/
-solvers/regtest/
+solvers/<network>/         one card per solver, PR-managed
 schema/card.schema.json    what a solver PRs
 schema/index.schema.json   what CI publishes
 index.html                 landing page served at the Pages base URL
@@ -161,13 +131,14 @@ which card failed and why without digging through logs.
 
 ## CI
 
-- `validate.yml` runs on PRs that change the cards, schemas, reducer,
-  dependency manifests, or tests. It checks schema and signatures and runs the
-  reducer in `--check` mode. If you require this check, scope the rule to the
-  workflow's path filter. GitHub skips the workflow on other PRs.
-- `publish.yml` runs on pushes to `master` that change the cards, schemas,
-  reducer, dependency pins, or landing page. It validates, builds, and deploys
-  `bitcoin.json` / `signet.json` / `mutinynet.json` / `regtest.json` to GitHub Pages.
+`publish.yml` runs the tests and the reducer in `--check` mode on PRs that
+change the cards, schemas, reducer, dependency manifests, tests, or landing
+page. If you require its `validate` check, scope the rule to the workflow's
+path filter. GitHub skips the workflow on other PRs.
+
+On pushes to `master` that change those files (tests excepted), daily, and on
+manual dispatch, it also builds and deploys `bitcoin.json` / `signet.json` /
+`mutinynet.json` / `regtest.json` to GitHub Pages.
 
 ## Run your own registry
 
