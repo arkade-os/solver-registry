@@ -51,7 +51,7 @@ Clients opt in to relay discovery. See the
 ## Add a solver to this registry
 
 1. Run `solver card` against your `solverd` (or hand-write one) to produce a
-   card matching [`schema/card.schema.json`](schema/card.schema.json).
+   card matching [`card.schema.json`](https://github.com/arkade-os/ts-sdk/blob/master/packages/solver-discovery/schema/card.schema.json).
 2. Save it as `solvers/<network>/<name>.json`, where `<network>` is
    `bitcoin`, `signet`, `mutinynet`, or `regtest`, and `<name>` matches the card's
    `name` field (`^[a-z0-9-]+$`).
@@ -83,7 +83,7 @@ Human-readable overview: <https://arkade-os.github.io/solver-registry/>
 
 Each index is a flat, pre-sorted (best `fee_bps` first) list of markets for
 that network, stamped with `generated_at` and the source `commit`, matching
-[`schema/index.schema.json`](schema/index.schema.json). Fetch one URL per
+[`index.schema.json`](https://github.com/arkade-os/ts-sdk/blob/master/packages/solver-discovery/schema/index.schema.json). Fetch one URL per
 registry you follow, merge, filter by pair, price from the market's
 `price_feed`, and extract the scalar using `price_feed_schema`. The root
 `solvers` array lists every solver with a `discovery_pubkey` (pointers
@@ -96,31 +96,27 @@ client exports these URLs as `REGISTRY_INDEX_URLS` and follows them by default.
 
 ```
 solvers/<network>/         one card per solver, PR-managed
-schema/card.schema.json    what a solver PRs
-schema/index.schema.json   what CI publishes
 index.html                 landing page served at the Pages base URL
-scripts/reduce.ts          the reducer: pnpm reduce
-tests/                     golden index, rejection cases, sort/determinism
 ```
 
 ## Reducer
 
-The reducer uses the published `@arkade-os/solver-discovery` package for shared
-card validation, signature verification, and index projection. Its exact version
-is pinned in `package.json`.
+The reducer is the `solver-registry` command of the published
+[`@arkade-os/solver-discovery`](https://github.com/arkade-os/ts-sdk/tree/master/packages/solver-discovery)
+package, which also holds the card and index schemas and the reducer's tests.
+Its exact version is pinned in `package.json`.
 
 ```
 pnpm install
 pnpm reduce             # validate, then write <network>.json at repo root
 pnpm reduce --check     # validate only, no output files (used in CI on PRs)
 pnpm reduce --out=dist  # write indexes into dist/ instead of repo root
-pnpm test               # golden index, rejection, sort-order, determinism tests
 ```
 
 Flags: `--check` (validate without writing), `--out=<dir>` (output directory),
 `--commit=<sha>` (source commit stamped into the index; defaults to `git
 rev-parse HEAD`), `--generated-at=<unix-seconds>` (index timestamp; defaults
-to the current clock — used by tests for deterministic output).
+to the current clock).
 
 Each network directory validates independently: a broken card fails its own
 network without blocking the others from building. The reducer always prints
@@ -131,12 +127,12 @@ which card failed and why without digging through logs.
 
 ## CI
 
-`publish.yml` runs the tests and the reducer in `--check` mode on PRs that
-change the cards, schemas, reducer, dependency manifests, tests, or landing
-page. If you require its `validate` check, scope the rule to the workflow's
-path filter. GitHub skips the workflow on other PRs.
+`publish.yml` runs the reducer in `--check` mode on PRs that change the cards,
+dependency manifests, workflow, or landing page. If you require its `validate`
+check, scope the rule to the workflow's path filter. GitHub skips the workflow
+on other PRs.
 
-On pushes to `master` that change those files (tests excepted), daily, and on
+On pushes to `master` that change those files, daily, and on
 manual dispatch, it also builds and deploys `bitcoin.json` / `signet.json` /
 `mutinynet.json` / `regtest.json` to GitHub Pages.
 
