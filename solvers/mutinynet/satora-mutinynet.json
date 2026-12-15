@@ -1,0 +1,42 @@
+{
+  "version": 0,
+  "name": "satora-mutinynet",
+  "discovery_pubkey": "3e7dc51096bef4711226ef6f28a21075c164eb2b07b2b99593e1c4c8cb42446a",
+  "transports": {
+    "nostr": {
+      "relays": [
+        "wss://nostr.arkade.sh"
+      ]
+    }
+  },
+  "markets": [
+    {
+      "base_asset": {
+        "id": "arkade:mutinynet/slip44:1",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "quote_asset": {
+        "id": "bolt11:mutinynet/slip44:1",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "fee_bps": 30,
+      "solver_fee": {
+        "base": {
+          "bps": 30
+        },
+        "quote": {
+          "bps": 20
+        }
+      },
+      "min_base_amount": "354",
+      "max_base_amount": "998000",
+      "min_quote_amount": "355",
+      "max_quote_amount": "1000000"
+    }
+  ],
+  "sig": "3f1b00373cd6eb86777bc6d7ce2bf43d18b8871b43c8f80a5f17d1aeb85b6ac074ab95a8d70d0510f72022445de05d30dbd6dc8cd6f5d57434c24ceee583b4a6"
+}
