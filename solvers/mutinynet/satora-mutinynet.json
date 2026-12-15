@@ -24,11 +24,19 @@
         "decimals": 8
       },
       "fee_bps": 30,
+      "solver_fee": {
+        "base": {
+          "bps": 30
+        },
+        "quote": {
+          "bps": 20
+        }
+      },
       "min_base_amount": "354",
       "max_base_amount": "998000",
       "min_quote_amount": "355",
       "max_quote_amount": "1000000"
     }
   ],
-  "sig": "bc06dd4c09d9f90898ee6e1f9c0120d7fe5f354359de09c498f78354678bfc329d6506b638c14c33bee31d4a2153e7c824a01917229860c9a450e21c01c82693"
+  "sig": "3f1b00373cd6eb86777bc6d7ce2bf43d18b8871b43c8f80a5f17d1aeb85b6ac074ab95a8d70d0510f72022445de05d30dbd6dc8cd6f5d57434c24ceee583b4a6"
 }
