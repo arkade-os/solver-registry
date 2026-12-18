@@ -85,7 +85,9 @@ Each index is a flat, pre-sorted (best `fee_bps` first) list of markets for
 that network, stamped with `generated_at` and the source `commit`, matching
 [`index.schema.json`](https://github.com/arkade-os/ts-sdk/blob/master/packages/solver-discovery/schema/index.schema.json). Fetch one URL per
 registry you follow, merge, filter by pair, price from the market's
-`price_feed`, and extract the scalar using `price_feed_schema`. The root
+`price_feed`, and extract the scalar using `price_feed_schema`. When a market
+carries `price_feeds`, choose `base` or `quote` by the side the maker gives,
+falling back to the shared feed for an absent direction. The root
 `solvers` array lists every solver with a `discovery_pubkey` (pointers
 included), whose signed cards a client may fetch from their transports.
 
