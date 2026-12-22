@@ -1,0 +1,65 @@
+{
+  "version": 0,
+  "name": "my-solver",
+  "discovery_pubkey": "25d7bbb0d90766592957e017c157deed4c853c5768df62d707008d01cc079f98",
+  "transports": {
+    "nostr": {
+      "relays": [
+        "wss://nostr.chimerawallet.com"
+      ]
+    }
+  },
+  "markets": [
+    {
+      "base_asset": {
+        "id": "arkade:bitcoin/slip44:0",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "quote_asset": {
+        "id": "arkade:bitcoin/asset:d4e095d6e9003607655a65936057a4db37e9cf2b3003d522ea121df5793f76a00000",
+        "name": "USDT",
+        "ticker": "USDT",
+        "decimals": 6
+      },
+      "fee_bps": 30,
+      "price_feed": "https://api.arkadewrap.com/price/btc-usdt",
+      "price_feed_schema": {
+        "type": "json",
+        "price_path": "/bid"
+      },
+      "price_decimals": 2,
+      "min_base_amount": "0",
+      "max_base_amount": "0",
+      "min_quote_amount": "1000000",
+      "max_quote_amount": "5000000000"
+    },
+    {
+      "base_asset": {
+        "id": "arkade:bitcoin/slip44:0",
+        "name": "Bitcoin",
+        "ticker": "BTC",
+        "decimals": 8
+      },
+      "quote_asset": {
+        "id": "arkade:bitcoin/asset:d4e095d6e9003607655a65936057a4db37e9cf2b3003d522ea121df5793f76a00000",
+        "name": "USDT",
+        "ticker": "USDT",
+        "decimals": 6
+      },
+      "fee_bps": 30,
+      "price_feed": "https://api.arkadewrap.com/price/btc-usdt",
+      "price_feed_schema": {
+        "type": "json",
+        "price_path": "/ask"
+      },
+      "price_decimals": 2,
+      "min_base_amount": "2200",
+      "max_base_amount": "5000000",
+      "min_quote_amount": "0",
+      "max_quote_amount": "0"
+    }
+  ],
+  "sig": "b675afc6da275751323509153d7dbf3699f2f1041e850546f6cb3a3e2b28765360a7194bb7956485447bbcea5a35b60a4e2c35a7e08300be60e02b3afe3bedbf"
+}
